@@ -2773,3 +2773,20 @@ rclone v1.75.2-dbx.1 无需改动。
   单段对象仍为内容 MD5）；存储层级/标签按 rclone 元数据往返语义处理。
 - **能力提示与实况**：`metadataWrite` 依赖 fsinfo；fsinfo 不可用时
   保留静态真值，真正写入若被后端拒绝会以 rc 错误呈现（不会误报成功）。
+
+## CI 修复：rcd 环回端口 TOCTOU 竞争（2026-12-02）
+
+0.1.96-beta.1 版本提交后的 main CI 在 `Rust sidecar checks` 失败一次：
+`rclone::sync::tests::include_filter_keeps_only_matching_files` 报
+`bind: address already in use`（626 passed / 1 failed），与版本号改动无关。
+
+根因：`RcdHandle::start` 先由 `free_loopback_port()` bind `127.0.0.1:0`
+取端口后立即 `drop` 监听器，rclone 随后才 bind；并行测试同时拉起多个
+rcd 时，另一个 rcd（或外部进程）可在窗口内抢走端口。这是测试基建的
+既有竞态，CI 偶发触发。
+
+修复：`RcdHandle::start` 在 `is_port_conflict`（Unix
+`address already in use` / Windows `Only one usage of each socket address`）
+命中时最多重试 3 次，每次重新取端口并复用既有失败清理路径（kill 子进程 +
+删临时目录）。生产侧同一入口自动受益。新增单测
+`port_conflict_detection_matches_bind_errors`。

@@ -175,6 +175,25 @@ impl RcdHandle {
     /// both uppercase and lowercase spellings, `None` removes both, so
     /// each proxy group needs its own rcd process (env is process-level).
     pub async fn start(binary: &Path, env: Option<&RcdEnv>) -> Result<Self, String> {
+        // `free_loopback_port` releases the probe listener before rclone
+        // binds, so a sibling rcd (parallel tests spawn many) can steal the
+        // port in between. Retry on that specific error instead of failing
+        // the whole startup.
+        const ATTEMPTS: usize = 3;
+        let mut last_conflict = String::new();
+        for _ in 0..ATTEMPTS {
+            match Self::start_once(binary, env).await {
+                Ok(handle) => return Ok(handle),
+                Err(error) if is_port_conflict(&error) => last_conflict = error,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(format!(
+            "rclone rcd could not bind a loopback port after {ATTEMPTS} attempts: {last_conflict}"
+        ))
+    }
+
+    async fn start_once(binary: &Path, env: Option<&RcdEnv>) -> Result<Self, String> {
         let port = free_loopback_port()?;
         let temp_dir = std::env::temp_dir().join(format!(
             "dbx-files-rclone-{}-{}",
@@ -648,6 +667,16 @@ fn rclone_binary_name() -> &'static str {
     }
 }
 
+/// Whether an rcd startup failure is the kernel refusing the port because
+/// someone else won the race between `free_loopback_port` dropping its
+/// probe listener and rclone binding. Unix says "address already in use";
+/// Windows spells it "Only one usage of each socket address…".
+fn is_port_conflict(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    message.contains("address already in use")
+        || message.contains("only one usage of each socket address")
+}
+
 fn free_loopback_port() -> Result<u16, String> {
     let listener = TcpListener::bind("127.0.0.1:0")
         .map_err(|error| format!("cannot bind loopback for rcd port: {error}"))?;
@@ -783,6 +812,20 @@ mod tests {
         assert_eq!(parse_version("rclone v1.68.0"), Some((1, 68, 0)));
         assert_eq!(parse_version("rclone v1.72.0-beta.1234"), Some((1, 72, 0)));
         assert_eq!(parse_version("garbage"), None);
+    }
+
+    #[test]
+    fn port_conflict_detection_matches_bind_errors() {
+        // rclone rcd's Go bind error on Unix.
+        assert!(is_port_conflict(
+            "Failed to start rclone rcd: ... bind: address already in use"
+        ));
+        // Windows spells it differently.
+        assert!(is_port_conflict(
+            "Only one usage of each socket address (protocol/network address/port) is normally permitted."
+        ));
+        assert!(!is_port_conflict("rclone exited before becoming healthy: signal: 9"));
+        assert!(!is_port_conflict(""));
     }
 
     #[test]
