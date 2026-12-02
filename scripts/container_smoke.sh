@@ -46,7 +46,7 @@ MINIO_PASSWORD="$(openssl rand -hex 24 2>/dev/null || head -c 24 /dev/urandom | 
 MINIO_BUCKET="dbx-files-smoke-$(date +%s)"
 MINIO_BUCKET2="dbx-files-smoke2-$(date +%s)"
 # rclone 工具镜像钉扎：与插件自带引擎同版本（scripts/fetch-rclone.sh 的
-# v1.75.2-dbx.1），升级改为有意的 bump——本脚本修的正是上游 tag 漂移事故
+# v1.75.2-dbx.2），升级改为有意的 bump——本脚本修的正是上游 tag 漂移事故
 # （minio 401），工具链不再使用浮动 :latest。
 RCLONE_IMAGE="rclone/rclone:1.75.2"
 SFTP_USER="sftpuser"

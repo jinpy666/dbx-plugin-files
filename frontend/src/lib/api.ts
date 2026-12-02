@@ -57,6 +57,8 @@ export interface FileCapabilities {
   presign: boolean;
   /** S3 user-metadata editing (`files/setMetadata`, issue #100). */
   metadataWrite?: boolean;
+  /** POSIX chmod (`files/chmod`, issue #97): SFTP only. */
+  chmod?: boolean;
   write: boolean;
   delete?: boolean;
   move?: boolean;

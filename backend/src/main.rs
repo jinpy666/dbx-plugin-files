@@ -646,6 +646,41 @@ impl Plugin {
                 )?;
                 Ok(json!({ "success": true }))
             }
+            "files/chmod" => {
+                // issue #97: POSIX chmod on SFTP (fork backend/command). The
+                // mode is validated by ChmodRequest; the backend check is a
+                // second gate so a client that ignored the capability bit
+                // still gets an actionable error instead of an rc failure.
+                let request: model::ChmodRequest = parse(params)?;
+                let binding = self.rclone.binding(&request.connection_id)?;
+                ensure_binding_writable(&binding)?;
+                if binding.backend_type != "sftp" {
+                    return Err(format!(
+                        "chmod is only supported on SFTP connections (got '{}')",
+                        binding.backend_type
+                    ));
+                }
+                let remote = rclone_gate(
+                    &binding.root,
+                    binding.lock_to_root,
+                    &request.path,
+                    crate::policy::PathPolicy::check_write,
+                )?;
+                let client = self.rclone.client_for_binding(&binding).await?;
+                rclone::ops::chmod(&client, &rclone::call_fs(&binding), &remote, request.mode)
+                    .await?;
+                // The target's own mode changed: drop its cached parent-mode
+                // entry so uploads into it pick up the new value immediately.
+                {
+                    let key = rclone::permissions::mode_cache_key(
+                        &request.connection_id,
+                        &remote,
+                    );
+                    rclone_lock(&self.rclone.parent_modes).invalidate(&key);
+                }
+                self.audit_id(&request.connection_id, "files/chmod", &request.path, "ok")?;
+                Ok(json!({ "success": true }))
+            }
             "files/capabilities" => {
                 let connection_id = connection_id_param(&params)?.to_string();
                 let binding = self.rclone.binding(&connection_id)?;
@@ -828,6 +863,22 @@ impl Plugin {
                         // 审查 FILES-M5：mkdir 副作用落审计（与 MCP
                         // files_mkdir 同 action）。
                         self.audit_id(&request.connection_id, "files/mkdir", &request.path, "ok")?;
+                        // issue #97: the new directory inherits its parent's
+                        // permission bits (directory mask). Warning-only.
+                        let remote = rclone_gate(
+                            &binding.root,
+                            binding.lock_to_root,
+                            &request.path,
+                            crate::policy::PathPolicy::check_write,
+                        )?;
+                        self.inherit_permissions(
+                            &request.connection_id,
+                            &remote,
+                            true,
+                            emitter,
+                            None,
+                        )
+                        .await;
                     }
                     "files/rmdir" => {
                         // Double gate (write + delete: read_only rejects,
@@ -3099,6 +3150,62 @@ impl Plugin {
         }
     }
 
+    /// issue #97: inherit the destination directory's POSIX mode after an
+    /// SFTP upload or mkdir. Best-effort — a failure emits a
+    /// `files/chmod/warning` event and never fails the upload. The parent
+    /// mode is cached briefly (`permissions::ModeCache`) so batch uploads do
+    /// not stat the same directory once per file.
+    async fn inherit_permissions(
+        &self,
+        connection_id: &str,
+        remote_path: &str,
+        is_dir: bool,
+        emitter: &PluginEmitter,
+        task_id: Option<&str>,
+    ) {
+        let Ok(binding) = self.rclone.binding(connection_id) else {
+            return;
+        };
+        if binding.backend_type != "sftp" {
+            return;
+        }
+        // Root-level targets inherit from the connection root, which the
+        // fork's `stat` command addresses as "." (a leading "/" there means
+        // the server's absolute root, not the Fs root).
+        let parent = match parent_dir_of(remote_path).as_str() {
+            "/" | "" => ".".to_string(),
+            parent => parent.to_string(),
+        };
+        let fs = rclone::call_fs(&binding);
+        let Ok(client) = self.rclone.client_for_binding(&binding).await else {
+            return;
+        };
+        let key = rclone::permissions::mode_cache_key(connection_id, &parent);
+        let cached =
+            rclone_lock(&self.rclone.parent_modes).get(&key, std::time::Instant::now());
+        let parent_mode = match cached {
+            Some(mode) => mode,
+            None => match rclone::ops::stat_mode(&client, &fs, &parent).await {
+                Ok((mode, _)) => {
+                    rclone_lock(&self.rclone.parent_modes).insert(
+                        key,
+                        mode,
+                        std::time::Instant::now(),
+                    );
+                    mode
+                }
+                Err(error) => {
+                    emit_chmod_warning(emitter, connection_id, remote_path, task_id, &error);
+                    return;
+                }
+            },
+        };
+        let mode = rclone::ops::inherited_mode(parent_mode, is_dir);
+        if let Err(error) = rclone::ops::chmod(&client, &fs, remote_path, mode).await {
+            emit_chmod_warning(emitter, connection_id, remote_path, task_id, &error);
+        }
+    }
+
     /// Phase B `files/upload/finish` byte path: waits out in-flight frames
     /// (same 250ms × 40 stall window as the JobTable's finish, issue#6-6),
     /// then streams the staging file to the exact remote path and lands the
@@ -3279,6 +3386,16 @@ impl Plugin {
                     &self.mounts,
                     &connection_id,
                     changed_dir.as_deref(),
+                )
+                .await;
+                // issue #97: SFTP uploads inherit the destination directory's
+                // permission bits (file mask). Warning-only on failure.
+                self.inherit_permissions(
+                    &connection_id,
+                    &remote_path,
+                    false,
+                    emitter,
+                    Some(task_id),
                 )
                 .await;
                 Ok(())
@@ -4934,6 +5051,26 @@ fn promote_rclone_staging(staging: &std::path::Path, task_id: &str, size: u64, o
     std::fs::rename(staging, &final_path)
         .map_err(|error| format!("Failed to finalize download: {error}"))?;
     Ok(final_path.to_string_lossy().to_string())
+}
+
+/// Best-effort permission-inheritance failure (issue #97): the upload or
+/// mkdir itself succeeded, so this is a warning event rather than an error.
+fn emit_chmod_warning(
+    emitter: &PluginEmitter,
+    connection_id: &str,
+    path: &str,
+    task_id: Option<&str>,
+    message: &str,
+) {
+    let _ = emitter.event(
+        "files/chmod/warning",
+        json!({
+            "connectionId": connection_id,
+            "path": path,
+            "taskId": task_id,
+            "message": message,
+        }),
+    );
 }
 
 /// Progress payload builder mirroring `transfers.rs::emit_job_progress`

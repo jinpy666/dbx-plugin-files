@@ -120,6 +120,7 @@ import { isLargeDirectory } from "./lib/largeDir";
 import { applyTreeChildren, createTreeRoot, findTreeNode, markTreeStale, type DirTreeNode } from "./lib/dirTree";
 import { normalizeQuickPaths, type QuickPath } from "./lib/quickPaths";
 import { isNarrowViewport } from "./lib/responsive";
+import { defaultChmodMode, isValidChmodMode } from "./lib/chmodMode";
 import { resolveUploadTarget, type UploadTarget } from "./lib/uploadTarget";
 import { MENU_ITEM_SELECTOR, onMenuArrowKeys, onTablistArrowKeys, trapTabKey } from "./lib/a11y";
 import { isConnectionNotReadyMessage, isNotFoundMessage, isTransportFailure } from "./lib/friendlyError";
@@ -140,6 +141,8 @@ type MenuAction =
   | "syncDir" | "copyDir" | "copy" | "move" | "extract" | "archiveContents" | "compress"
   // 对标 rclone-dashboard：目录体积统计（files/size）与公开链接（files/publicLink）
   | "computeSize" | "copyPublicLink" | "copyPublicLinkExpiring"
+  // POSIX 权限修改（files/chmod，issue #97，仅 SFTP）
+  | "chmod"
   // rclone 深度能力：SUM 校验文件 / 清理空目录 / 目录内容比对（files/check）
   // 批次7：右键 SUM 校验文件 → 核验所在目录（files/checksum/verify）
   | "hashsum" | "rmdirs" | "checkDir" | "verifySum"
@@ -1245,6 +1248,16 @@ function handleEvent(event: DbxPluginEvent) {
       upsertScheduleRun(payload.run);
       surfaceScheduleRunOutcome(payload.run);
     }
+    return;
+  }
+  if (event.method === "files/chmod/warning") {
+    // issue #97：上传/建目录已成功，只是权限继承失败——给出可操作提示，
+    // 不把传输标成失败。
+    const params = event.params as { message?: string } | undefined;
+    showError({
+      key: "chmodWarning",
+      values: { error: params?.message ?? "" },
+    });
     return;
   }
   if (event.method === "files/transfer/progress") {
@@ -4593,6 +4606,9 @@ function menuAction(action: MenuAction) {
     case "entryInfo":
       void openEntryInfo(entry, side);
       break;
+    case "chmod":
+      openChmod(entry, side);
+      break;
     case "syncDir":
     case "copyDir":
       startDirJob(action, entry, side);
@@ -4700,6 +4716,49 @@ async function runRmdirs(entry: FileEntry, side: PaneSide) {
     syncTreeAfterMutation(side);
   } catch (cause) {
     showError(cause);
+  }
+}
+
+/** issue #97：SFTP 权限修改对话框状态。capabilities.chmod 仅在 sftp 连接
+ * 为真；提交走 files/chmod（mode 为八进制字符串，与 ssh 插件同形）。 */
+const chmodOpen = ref(false);
+const chmodEntry = ref<FileEntry | null>(null);
+const chmodSide = ref<PaneSide>("left");
+const chmodMode = ref("0644");
+const chmodSaving = ref(false);
+const chmodError = ref("");
+/** 3–4 位八进制、可带前导 0，上限 7777（与后端 parse_octal_mode 一致）。 */
+const chmodModeValid = computed(() => isValidChmodMode(chmodMode.value));
+
+function openChmod(entry: FileEntry, side: PaneSide) {
+  chmodEntry.value = entry;
+  chmodSide.value = side;
+  chmodMode.value = defaultChmodMode(entry.kind === "directory" ? "directory" : "file");
+  chmodError.value = "";
+  chmodOpen.value = true;
+}
+
+async function applyChmod() {
+  const entry = chmodEntry.value;
+  if (!entry || !chmodModeValid.value || chmodSaving.value) return;
+  chmodSaving.value = true;
+  chmodError.value = "";
+  try {
+    await call("files/chmod", {
+      connectionId: sideConnectionId(chmodSide.value) ?? connectionId.value,
+      path: entry.path,
+      mode: chmodMode.value.trim(),
+    });
+    chmodOpen.value = false;
+    showNotice(t("chmodSaved", { path: entry.path }));
+    if (chmodSide.value === "right") await refreshRightDirectory();
+    else await refreshDirectory();
+  } catch (cause) {
+    // 错误留在对话框内（用户可改值重试），同时按面板侧给出全局横幅。
+    chmodError.value = errorMessage(cause);
+    showError(cause, chmodSide.value);
+  } finally {
+    chmodSaving.value = false;
   }
 }
 
@@ -6003,6 +6062,7 @@ onBeforeUnmount(() => {
         <button role="menuitem" @click="menuAction('copyName')"><FileText /> {{ t("copyName") }}</button>
         <button v-if="capabilities?.presign" role="menuitem" @click="menuAction('copyPublicLink')"><Link /> {{ t("copyPublicLink") }}</button>
         <button v-if="capabilities?.presign" role="menuitem" @click="menuAction('copyPublicLinkExpiring')"><Link /> {{ t("copyPublicLinkExpiring") }}</button>
+        <button v-if="capabilities?.chmod && canWrite" role="menuitem" @click="menuAction('chmod')"><ShieldCheck /> {{ t("chmodMenu") }}</button>
       </template>
     </div>
 
@@ -6103,6 +6163,36 @@ onBeforeUnmount(() => {
       @choose="onDropActionChoose"
       @cancel="onDropActionCancel"
     />
+
+    <!-- POSIX 权限修改（files/chmod，issue #97；仅 SFTP 连接出现菜单项）。 -->
+    <ConfirmDialog
+      :open="chmodOpen"
+      :title="t('chmodTitle')"
+      :body="t('chmodBody', { path: chmodEntry?.path ?? '' })"
+      :confirm-label="t('chmodApply')"
+      :cancel-label="t('cancel')"
+      :busy="chmodSaving"
+      :confirm-disabled="!chmodModeValid"
+      :warning="chmodError"
+      @confirm="applyChmod"
+      @cancel="chmodOpen = false"
+    >
+      <label class="wb-dialog-field">
+        <span>{{ t("chmodModeLabel") }}</span>
+        <input
+          v-model="chmodMode"
+          type="text"
+          inputmode="numeric"
+          maxlength="4"
+          placeholder="0644"
+          :aria-invalid="!chmodModeValid"
+          @keydown.enter.prevent="applyChmod"
+        />
+      </label>
+      <div class="wb-chmod-presets">
+        <button v-for="preset in ['644', '755', '600', '700']" :key="preset" type="button" @click="chmodMode = preset">{{ preset }}</button>
+      </div>
+    </ConfirmDialog>
 
     <!-- 文件详情面板（files/info #98 + metadata 编辑 #100）。 -->
     <DetailDialog

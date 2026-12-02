@@ -37,6 +37,7 @@ const GOLDEN_BACKEND_METHODS: ReadonlySet<string> = new Set([
   "files/capabilities",
   "files/check",
   "files/checksum/verify",
+  "files/chmod",
   "files/cleanup",
   "files/compress",
   "files/copy",
@@ -130,6 +131,9 @@ const MOCK_EXEMPT_METHODS: Record<string, string> = {
   // issue #100：mock FS 不是 S3 家族，capabilities.metadataWrite 恒 false，
   // 详情对话框不出编辑入口，因此没有调用方（与真实后端非 S3 连接一致）。
   "files/setMetadata": "mock 非 S3，能力恒 false，无前端调用方",
+  // issue #97：mock FS 不是 SFTP，capabilities.chmod 恒 false，权限菜单
+  // 不出现，因此没有调用方（与真实后端非 SFTP 连接一致）。
+  "files/chmod": "mock 非 SFTP，能力恒 false，无前端调用方",
   // MCP 工具面方法（mcp/tools.rs 独立实现），工作台前端不调用。
   "mcp/call": "MCP 面方法，工作台不调用",
   "mcp/settings/get": "MCP 面方法，工作台不调用",

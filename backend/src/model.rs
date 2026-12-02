@@ -630,6 +630,9 @@ pub struct Capabilities {
     /// `WriteMetadata`+`UserMetadata` (when fsinfo answers). Non-object
     /// backends keep the write/rename surface but not this one.
     pub metadata_write: bool,
+    /// POSIX chmod（`files/chmod`，issue #97）。仅 rclone `sftp` 后端为真：
+    /// 该后端在 fork 里补了 `backend/command chmod`，其他协议没有通道。
+    pub chmod: bool,
     /// rc `Features.CanHaveEmptyDirectories` 投影：false 的后端空目录在
     /// 列表里不可见（`files/mkdir` 因此自动补一个空 `.keep` 占位文件，
     /// rclone-ui 同款行为）。`None` = fsinfo 不可用（能力未知；前端不要
@@ -700,6 +703,44 @@ pub struct ListCancelRequest {
 pub struct PathRequest {
     pub connection_id: String,
     pub path: String,
+}
+
+/// `files/chmod`（issue #97）：`path` + 八进制权限位。
+///
+/// `mode` 与 ssh 插件 `sftp/chmod` 同形：八进制字符串（`"0644"`）或 JSON
+/// 数字（`420` = 0o644），上限 0o7777（含 setuid/setgid/sticky 位）。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChmodRequest {
+    pub connection_id: String,
+    pub path: String,
+    #[serde(deserialize_with = "deserialize_octal_mode")]
+    pub mode: u32,
+}
+
+/// 解析 chmod 的两种 wire 形态并做上限校验。
+pub fn parse_octal_mode(value: &Value) -> Result<u32, String> {
+    let mode = match value {
+        Value::String(text) => u32::from_str_radix(text.trim(), 8)
+            .map_err(|_| format!("Invalid mode '{text}': want octal 0..7777"))?,
+        Value::Number(number) => number
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok())
+            .ok_or_else(|| "Invalid mode: want an integer 0..7777".to_string())?,
+        _ => return Err("Mode must be an octal string or a number".to_string()),
+    };
+    if mode > 0o7777 {
+        return Err(format!("Invalid mode {mode:o}: want octal 0..7777"));
+    }
+    Ok(mode)
+}
+
+fn deserialize_octal_mode<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    parse_octal_mode(&value).map_err(serde::de::Error::custom)
 }
 
 /// `files/setMetadata`（issue #100）：`path` + rclone 形态的 metadata 键值
@@ -3394,5 +3435,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn octal_mode_accepts_ssh_plugin_shapes() {
+        assert_eq!(parse_octal_mode(&json!("0644")).unwrap(), 0o644);
+        assert_eq!(parse_octal_mode(&json!("755")).unwrap(), 0o755);
+        assert_eq!(parse_octal_mode(&json!("7777")).unwrap(), 0o7777);
+        assert_eq!(parse_octal_mode(&json!(420)).unwrap(), 420); // 0o644
+        assert_eq!(parse_octal_mode(&json!(0)).unwrap(), 0);
+    }
+
+    #[test]
+    fn octal_mode_rejects_invalid_values() {
+        for value in [json!(""), json!("8"), json!("abc"), json!("10000"), json!(-1), json!(4.5), json!(null)] {
+            assert!(parse_octal_mode(&value).is_err(), "{value} must be rejected");
+        }
+    }
+
+    #[test]
+    fn chmod_request_deserializes_mode_string_or_number() {
+        let from_string: ChmodRequest = serde_json::from_value(json!({
+            "connectionId": "conn-1",
+            "path": "dir/file.txt",
+            "mode": "0640",
+        }))
+        .expect("string mode");
+        assert_eq!(from_string.mode, 0o640);
+
+        let from_number: ChmodRequest = serde_json::from_value(json!({
+            "connectionId": "conn-1",
+            "path": "dir",
+            "mode": 493, // 0o755
+        }))
+        .expect("number mode");
+        assert_eq!(from_number.mode, 0o755);
+
+        let bad = serde_json::from_value::<ChmodRequest>(json!({
+            "connectionId": "conn-1",
+            "path": "dir",
+            "mode": "10000",
+        }));
+        assert!(bad.is_err());
     }
 }

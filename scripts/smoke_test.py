@@ -249,6 +249,9 @@ def scenario_capabilities(runner: Runner) -> None:
     # value is backend-dependent (s3-family only) and asserted per section.
     assert isinstance(caps.get("metadataWrite"), bool), \
         f"capabilities must carry a boolean metadataWrite: {caps!r}"
+    # issue #97: same contract for the POSIX chmod capability.
+    assert isinstance(caps.get("chmod"), bool), \
+        f"capabilities must carry a boolean chmod: {caps!r}"
 
 
 def scenario_metadata_unsupported(runner: Runner, path: str) -> None:
@@ -322,6 +325,46 @@ def scenario_metadata_edit(runner: Runner, path: str) -> None:
             raise SkipStep("files/setMetadata not registered")
     runner.step("metadata-reject-empty-value", _reject_empty_value)
 
+
+
+def scenario_chmod(runner: Runner, base: str) -> None:
+    """issue #97: SFTP POSIX chmod + upload permission inheritance.
+
+    The pinned rclone fork exposes `backend/command chmod|stat` for the sftp
+    backend and reports object metadata, so `files/info` shows the resulting
+    mode. A 0700 directory must yield 0600 files (umask-style masking).
+    """
+    cid = runner.connection_id
+
+    def _capability():
+        caps = runner.call("files/capabilities", {"connectionId": cid})
+        assert caps.get("chmod") is True, f"sftp must declare chmod: {caps!r}"
+    runner.step("chmod-capability", _capability)
+
+    def _inherit_upload():
+        runner.call("files/mkdir", {"connectionId": cid, "path": f"{base}/perm"})
+        runner.call(
+            "files/chmod",
+            {"connectionId": cid, "path": f"{base}/perm", "mode": "0700"},
+        )
+        remote = f"{base}/perm/inherited.txt"
+        upload_bytes(runner, remote, b"inherited")
+        info = runner.call("files/info", {"connectionId": cid, "path": remote})
+        mode = ((info.get("detail") or {}).get("mode") or "")
+        assert mode.endswith("600"), f"upload did not inherit 0600 from parent: {mode!r}"
+    runner.step("chmod-inherit-upload", _inherit_upload)
+
+    def _manual_file():
+        remote = f"{base}/perm/manual.txt"
+        upload_bytes(runner, remote, b"manual")
+        runner.call(
+            "files/chmod",
+            {"connectionId": cid, "path": remote, "mode": "0640"},
+        )
+        info = runner.call("files/info", {"connectionId": cid, "path": remote})
+        mode = ((info.get("detail") or {}).get("mode") or "")
+        assert mode.endswith("640"), f"manual chmod not reflected: {mode!r}"
+    runner.step("chmod-manual-file", _manual_file)
 
 
 def assert_protocol_contract(runner: Runner, protocol: str) -> None:
@@ -1253,6 +1296,7 @@ def run_sftp_section(client: SidecarClient) -> None:
     base = os.environ.get("DBX_FILES_SFTP_BASE", f"/config/smoke-{int(time.time())}")
     scenario_capabilities(runner)
     scenario_structure(runner, base)
+    scenario_chmod(runner, base)
     scenario_audit(runner)
     scenario_transfer_roundtrip(runner, base)
     if password:
@@ -1661,6 +1705,7 @@ def run_sftp_native_section(client: SidecarClient) -> None:
     try:
         scenario_sftp_native_capabilities(runner)
         scenario_structure(runner, base)
+        scenario_chmod(runner, base)
         scenario_smb_stat_rmdir(runner, base)
         scenario_transfer_roundtrip(runner, base)
         scenario_smb_public_link_refused(runner, base)

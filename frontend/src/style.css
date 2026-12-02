@@ -415,6 +415,11 @@ body.wb-marquee-active { cursor: crosshair; user-select: none; -webkit-user-sele
 .wb-dialog .wb-dialog-body label input[type="checkbox"] { width: auto; margin: 0; flex: 0 0 auto; }
 /* R3-P2-4：弹层内行内校验提示（文件名非法等）。 */
 .wb-dialog .wb-dialog-warning { margin: 6px 0 0; color: var(--destructive); font-size: 12px; }
+/* issue #97：SFTP 权限弹窗——八进制输入 + 常用预设。 */
+.wb-dialog .wb-dialog-body > label.wb-dialog-field { flex-wrap: wrap; }
+.wb-dialog .wb-dialog-body > label.wb-dialog-field > span { flex: 1 1 auto; }
+.wb-dialog .wb-dialog-body .wb-chmod-presets { display: flex; gap: 6px; margin-top: 8px; }
+.wb-dialog .wb-dialog-body .wb-chmod-presets button { width: auto; padding: 2px 10px; }
 /* ConfirmDialog 表单字段（右键操作共用）：标签-输入行-提示三段式，与
    mount/sync 弹窗的字段形态一致；路径值走等宽字体，内嵌浏览器不留双重边距。 */
 .wb-confirm-field { display: flex; flex-direction: column; gap: 4px; color: var(--muted-foreground); font-size: 11px; }

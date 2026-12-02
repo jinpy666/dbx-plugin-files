@@ -2790,3 +2790,57 @@ rcd 时，另一个 rcd（或外部进程）可在窗口内抢走端口。这是
 命中时最多重试 3 次，每次重新取端口并复用既有失败清理路径（kill 子进程 +
 删临时目录）。生产侧同一入口自动受益。新增单测
 `port_conflict_detection_matches_bind_errors`。
+
+## #97 SFTP chmod + 上传/建目录权限继承（2026-12-02）
+
+issue #97 的 FTP/SFTP 权限需求，SFTP 段先行（FTP 段需给 `jlaffaye/ftp`
+补 `SITE` + `replace`，另版推进；用户环境为 vsftpd）。上游 rclone 无 chmod
+rc 端点、sftp 后端也未实现 `fs.Commander`，因此改动落在钉住的 fork 上。
+
+### rclone fork（v1.75.2-dbx.2）
+
+- `backend/sftp` 新增 `fs.Commander`：
+  - `chmod`：`arg=[path, octalMode]`，mode 0..0o7777，内部
+    `sftp.Client.Chmod`；路径按 Fs root 解析（与其它 sftp 操作同口径）。
+  - `stat`：`arg=[path]` → `{mode:"0755", isDir:true}`。sftp 原本没有
+    `fs.Metadataer`，`operations/stat --metadata` 读不到 mode；该命令供插件
+    读取父目录权限，避免把 SDK 内部结构塞进 rc。
+- `Object.Metadata()` 暴露 POSIX mode，`files/info` 的 `detail.mode` 对
+  sftp 文件因此可用（详情面板与 smoke 回读共用）。
+- 单测：`TestChmodCommandValidation` / `TestStatCommandValidation` /
+  `TestObjectMetadataReportsMode`（参数与投影，不断言真实 SSH）。
+
+### 插件
+
+- 新协议方法 `files/chmod {connectionId, path, mode}`：mode 接受八进制
+  字符串或数字（与 ssh 插件 `sftp/chmod` 同形），仅 `files/capabilities.chmod`
+  为真的 sftp 连接可用；写门禁 + 路径 gate 后走 `backend/command`。
+- `files/capabilities` 增 `chmod`（静态仅 `sftp`）。
+- **权限继承**：`files/upload/finish` 成功与 `files/mkdir` 成功后，读父目录
+  mode（fork `command=stat`，60s `ModeCache` 缓存、512 条上限），文件取
+  `parent & 0o666`、目录取 `parent & 0o777`，再 `command=chmod`。失败仅发
+  `files/chmod/warning`（不阻断上传），前端按全局提示展示。
+- 手动 chmod 成功会失效该目录的缓存 key，后续上传立即使用新权限。
+- 前端：右键「权限…」（`capabilities.chmod && 可写`）→ 八进制输入 + 644/
+  755/600/700 预设，成功后刷新所在面板；七语文案齐备；mock `chmod:false`，
+  `backendParity` GOLDEN 登记 `files/chmod` 并豁免。
+- smoke：sftp 容器段新增 `chmod-capability`、`chmod-inherit-upload`（目录
+  0700 → 上传文件回读 0600）、`chmod-manual-file`（0640 回读）。
+
+### 验证
+
+- rclone fork 单测：`TestChmodCommandValidation` / `TestStatCommandValidation`
+  / `TestObjectMetadataReportsMode` 全绿。
+- 真实 OpenSSH 容器（linuxserver/openssh-server）：`backend/command` 手工
+  探针通过——`stat` 回 `0644/isDir:false` 与 `0700/isDir:true`；`chmod`
+  把文件置 0600、目录置 0700，host 侧 `stat -c %a` 一致；`operations/stat
+  --metadata` 回 `{"mode":"600"}`；非法 mode（10000）与未知命令分别返回
+  可读错误与 `command not found`。
+- `cargo test`：**638 passed / 0 failed**（新增 model 3 例、ops 2 例、
+  permissions 4 例）。
+- 前端：`vue-tsc --noEmit` 0 错；`vitest` **95 文件 / 786 passed**
+  （新增 `chmodMode.spec.ts` 3 例）。
+- `scripts/smoke_test.py`（sftp-native 段 + 本地 fork 二进制）：
+  **PASS 113 / SKIP 5 / FAIL 0**，`chmod-capability`、
+  `chmod-inherit-upload`（父目录 0700 → 上传文件回读 0600）、
+  `chmod-manual-file`（0640 回读）全绿。

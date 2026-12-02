@@ -516,6 +516,73 @@ pub async fn size(
     subtree_size(client, fs, &remote).await
 }
 
+// ---------------------------------------------------------------------------
+// files/chmod + 权限继承（issue #97，rclone fork sftp backend/command）
+// ---------------------------------------------------------------------------
+
+/// `files/chmod`: apply POSIX permission bits through the sftp fork's
+/// `backend/command chmod` (mode is sent as a 4-digit octal string).
+pub async fn chmod(client: &RcClient, fs: &str, remote: &str, mode: u32) -> Result<(), String> {
+    client
+        .call(
+            "backend/command",
+            &json!({
+                "fs": fs,
+                "command": "chmod",
+                "arg": [remote, format!("{mode:04o}")],
+            }),
+        )
+        .await
+        .map_err(|error| format!("Failed to chmod '{}': {error}", remote.trim_matches('/')))?;
+    Ok(())
+}
+
+/// `backend/command stat` → permission bits + directory flag.
+pub async fn stat_mode(client: &RcClient, fs: &str, remote: &str) -> Result<(u32, bool), String> {
+    let response = client
+        .call(
+            "backend/command",
+            &json!({
+                "fs": fs,
+                "command": "stat",
+                "arg": [remote],
+            }),
+        )
+        .await
+        .map_err(|error| {
+            format!(
+                "Failed to stat '{}' for permissions: {error}",
+                remote.trim_matches('/')
+            )
+        })?;
+    parse_stat_mode(&response).ok_or_else(|| {
+        format!(
+            "Failed to stat '{}' for permissions: missing mode",
+            remote.trim_matches('/')
+        )
+    })
+}
+
+/// Parse the fork's `stat` result (`{"result":{"mode":"0755","isDir":true}}`).
+pub fn parse_stat_mode(response: &Value) -> Option<(u32, bool)> {
+    let result = response.get("result")?;
+    let mode = result.get("mode")?.as_str()?;
+    let is_dir = result.get("isDir")?.as_bool()?;
+    // sftp FileMode strings may carry file-type bits ("100644").
+    let mode = u32::from_str_radix(mode, 8).ok()? & 0o7777;
+    Some((mode, is_dir))
+}
+
+/// Permission bits a new entry inherits from its parent directory: a 0755
+/// directory yields 0755 directories and 0644 files (umask-style masking).
+pub fn inherited_mode(parent: u32, is_dir: bool) -> u32 {
+    if is_dir {
+        parent & 0o777
+    } else {
+        parent & 0o666
+    }
+}
+
 /// operations/size 的子树计数 —— `files/size` 与 `files/search` 扫描预检的
 /// 统一口径。路径必须并入 fs 字符串：rclone v1.75.1 的 `rcSize` 只解析
 /// `fs` 参数并静默忽略 `remote`（本模块头文档已钉死），`fs`+`remote` 拆开
@@ -585,6 +652,8 @@ fn static_capabilities(backend_type: &str) -> Capabilities {
         // issue #100: user-metadata writes are an S3-vocabulary capability
         // (`x-amz-meta-*`), not a generic object-store one.
         metadata_write: super::metadata::metadata_write_supported(backend_type),
+        // issue #97: POSIX chmod exists only on the sftp fork's Command.
+        chmod: backend_type == "sftp",
         // 静态基线不知道空目录语义：交给 fsinfo 的 live 覆盖（未知 = None）。
         can_have_empty_directories: None,
     }
@@ -2993,5 +3062,37 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.contains("path does not exist"), "{error}");
+    }
+
+    #[test]
+    fn inherited_mode_masks_execute_bits_for_files() {
+        // A 0755 directory yields 0755 dirs but 0644 files.
+        assert_eq!(inherited_mode(0o755, true), 0o755);
+        assert_eq!(inherited_mode(0o755, false), 0o644);
+        // Sticky/setgid bits on the parent do not leak to the new entry.
+        assert_eq!(inherited_mode(0o2775, true), 0o775);
+        assert_eq!(inherited_mode(0o2775, false), 0o664);
+        assert_eq!(inherited_mode(0o600, false), 0o600);
+    }
+
+    #[test]
+    fn stat_mode_parses_backend_command_result() {
+        let response = serde_json::json!({
+            "result": { "mode": "0755", "isDir": true }
+        });
+        assert_eq!(parse_stat_mode(&response), Some((0o755, true)));
+
+        // Extra future fields are ignored; a leading type digit is masked.
+        let response = serde_json::json!({
+            "result": { "mode": "100644", "isDir": false }
+        });
+        assert_eq!(parse_stat_mode(&response), Some((0o644, false)));
+
+        assert_eq!(parse_stat_mode(&serde_json::json!({"result": {}})), None);
+        assert_eq!(
+            parse_stat_mode(&serde_json::json!({"result": {"mode": "nope"}})),
+            None
+        );
+        assert_eq!(parse_stat_mode(&serde_json::json!({})), None);
     }
 }
