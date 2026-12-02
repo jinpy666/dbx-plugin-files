@@ -2844,3 +2844,30 @@ rc 端点、sftp 后端也未实现 `fs.Commander`，因此改动落在钉住的
   **PASS 113 / SKIP 5 / FAIL 0**，`chmod-capability`、
   `chmod-inherit-upload`（父目录 0700 → 上传文件回读 0600）、
   `chmod-manual-file`（0640 回读）全绿。
+
+## #104 插件连接挂 SSH/SOCKS5 传输层报错（proxy_route）（2026-12-02）
+
+宿主给插件连接挂传输层时要建静态隧道，目标取自 `ConnectionConfig.host/
+port`（provider 的 `binding: host/port` 字段）。Files 的连接表单只有一个
+`binding: config` 的共享 `endpoint`，`config.host` 恒空，宿主直接报
+"Transport layers for this plugin connection need a remote host and port"。
+这与 #83 同源；#83 曾把五个单端点协议迁到必填 host/port，因旧宿主校验
+误伤而回退。
+
+本版采用风险更小的路由方案（覆盖 SSH 与 SOCKS5 层）：
+
+- manifest：connection-provider 声明 `proxy_route: true`（与 kafka 插件
+  同形）。宿主对 SSH/SOCKS5 层改为下发 `runtime.proxy`（SOCKS5），不再
+  要求 host/port 静态隧道。
+- 后端：`model.rs::parse_runtime_proxy` 把 `runtime.proxy` 解析成
+  `ProxyConfig`（socks5，host/port/username/password），外层宿主路由优先于
+  表单 `external_config.proxy`。其余代理通道复用既有实现：sftp/ftp 走
+  per-remote `socks_proxy` 参数，HTTP 系后端走按 proxy 分组的 rcd env
+  （`proxy_route`）。
+- 测试：`lifecycle_runtime_proxy_becomes_the_connection_proxy`、
+  `runtime_proxy_wins_over_the_form_proxy`、`malformed_runtime_proxy_is_reported`。
+
+**边界**：HTTP 代理传输层仍走宿主静态隧道，需要 provider 的 host/port
+绑定字段；该等宿主 host/port 修复（`feature/scheduler-integration` 的
+condition-aware 校验）进入正式版后再补表单字段。当前建议用户使用
+SSH 或 SOCKS5 层（本版可用），HTTP 层待后续版本。

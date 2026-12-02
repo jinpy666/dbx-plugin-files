@@ -3,7 +3,7 @@
   "manifest_version": 1,
   "id": "io.dbx.files",
   "name": "Files Studio",
-  "version": "0.1.97-beta.1",
+  "version": "0.1.98-beta.1",
   "publisher": "jinpy",
   "description": "One dual-pane file workbench for local disks and 80+ rclone backends — S3, Azure Blob, Google Cloud Storage, OBS, Tencent COS, WebDAV, FTP, SFTP, SMB/CIFS and more — with transfers, directory sync, zip archives, and MCP automation.",
   "source": "https://github.com/jinpy666/dbx-plugin-files",
@@ -37,6 +37,7 @@
       "label": "Storage",
       "icon": "assets/plugin.svg",
       "database_type": "storage",
+      "proxy_route": true,
       "description": "Storage connection backed by rclone: local filesystem, S3/MinIO, Azure Blob, Google Cloud Storage, Huawei OBS, Alibaba OSS, Tencent COS, WebDAV, FTP, SFTP, SMB/CIFS, or any other rclone backend.",
       "fields": [
         {

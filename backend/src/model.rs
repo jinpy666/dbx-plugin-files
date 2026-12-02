@@ -477,7 +477,14 @@ impl StoredConnection {
             host_tunnelled,
         )?;
 
-        let proxy = parse_proxy(external_config, connection_secrets)?;
+        // issue #104: providers declaring `proxy_route` are handed a
+        // host-managed SOCKS5 route in `runtime.proxy` for SSH/SOCKS5
+        // transport layers (no static tunnel, no host/port binding fields).
+        // The outer host route wins over a form-configured proxy.
+        let proxy = match parse_runtime_proxy(runtime)? {
+            Some(proxy) => Some(proxy),
+            None => parse_proxy(external_config, connection_secrets)?,
+        };
         let tunnel = parse_tunnel(external_config, &protocol)?;
 
         Ok(Self {
@@ -1461,6 +1468,27 @@ fn rewrite_dial_authority(endpoint: &str, host: &str, port: u16) -> String {
         }
         None => dial,
     }
+}
+
+/// Parses the host-managed route the host injects as `runtime.proxy` for
+/// providers declaring `proxy_route` (issue #104). The host only emits this
+/// for SSH/SOCKS5 transport layers; the plugin dials every remote through it
+/// instead of a static tunnel that would need `host`/`port` binding fields.
+fn parse_runtime_proxy(
+    runtime: Option<&serde_json::Map<String, Value>>,
+) -> Result<Option<ProxyConfig>, String> {
+    let Some(value) = runtime.and_then(|runtime| runtime.get("proxy")) else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let proxy = value
+        .as_object()
+        .ok_or_else(|| "runtime.proxy must be a JSON object".to_string())?;
+    proxy_from_object(proxy, None)
+        .map(Some)
+        .map_err(|error| format!("runtime.proxy: {error}"))
 }
 
 /// Parses the optional `external_config.proxy` object into a
@@ -3477,5 +3505,83 @@ mod tests {
             "mode": "10000",
         }));
         assert!(bad.is_err());
+    }
+
+    #[test]
+    fn lifecycle_runtime_proxy_becomes_the_connection_proxy() {
+        // issue #104: providers declaring `proxy_route` receive the host's
+        // SOCKS5 route in runtime.proxy instead of host/port binding fields.
+        let params = json!({
+            "provider": { "id": "io.dbx.files.connection", "databaseType": "storage" },
+            "connection": {
+                "id": "conn-proxy",
+                "name": "proxy",
+                "external_config": {
+                    "protocol": "sftp",
+                    "endpoint": "ssh://user@example.com:22"
+                },
+                "transport_layers": [
+                    { "type": "socks5", "host": "127.0.0.1", "port": 1080 }
+                ]
+            },
+            "runtime": {
+                "host": "127.0.0.1",
+                "port": 41000,
+                "proxy": {
+                    "type": "socks5",
+                    "host": "127.0.0.1",
+                    "port": 1080,
+                    "username": "proxyuser",
+                    "password": "proxy-pass"
+                }
+            }
+        });
+        let stored = StoredConnection::from_lifecycle_params(&params).expect("lifecycle parses");
+        let proxy = stored.proxy.expect("runtime.proxy becomes the connection proxy");
+        assert_eq!(proxy.host, "127.0.0.1");
+        assert_eq!(proxy.port, 1080);
+        assert_eq!(proxy.username, "proxyuser");
+        assert_eq!(proxy.password, "proxy-pass");
+        assert_eq!(proxy.url(), "proxyuser:proxy-pass@127.0.0.1:1080");
+    }
+
+    #[test]
+    fn runtime_proxy_wins_over_the_form_proxy() {
+        let params = json!({
+            "provider": { "id": "io.dbx.files.connection", "databaseType": "storage" },
+            "connection": {
+                "id": "conn-proxy",
+                "name": "proxy",
+                "external_config": {
+                    "protocol": "sftp",
+                    "endpoint": "ssh://user@example.com:22",
+                    "proxy": { "type": "http", "host": "form-proxy", "port": 8080 }
+                }
+            },
+            "runtime": {
+                "host": "127.0.0.1",
+                "port": 41000,
+                "proxy": { "type": "socks5", "host": "host-proxy", "port": 1081 }
+            }
+        });
+        let stored = StoredConnection::from_lifecycle_params(&params).expect("lifecycle parses");
+        let proxy = stored.proxy.expect("runtime proxy wins");
+        assert_eq!(proxy.host, "host-proxy");
+        assert_eq!(proxy.port, 1081);
+    }
+
+    #[test]
+    fn malformed_runtime_proxy_is_reported() {
+        let params = json!({
+            "provider": { "id": "io.dbx.files.connection", "databaseType": "storage" },
+            "connection": {
+                "id": "conn-proxy",
+                "name": "proxy",
+                "external_config": { "protocol": "sftp", "endpoint": "ssh://user@example.com:22" }
+            },
+            "runtime": { "host": "127.0.0.1", "port": 41000, "proxy": { "type": "socks5" } }
+        });
+        let error = StoredConnection::from_lifecycle_params(&params).unwrap_err();
+        assert!(error.contains("runtime.proxy"), "{error}");
     }
 }
