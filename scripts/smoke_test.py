@@ -1296,8 +1296,8 @@ def run_sftp_section(client: SidecarClient) -> None:
     base = os.environ.get("DBX_FILES_SFTP_BASE", f"/config/smoke-{int(time.time())}")
     scenario_capabilities(runner)
     scenario_structure(runner, base)
-    scenario_chmod(runner, base)
     scenario_audit(runner)
+    scenario_chmod(runner, base)
     scenario_transfer_roundtrip(runner, base)
     if password:
         mark("sftp", "auth-password", "skip",
