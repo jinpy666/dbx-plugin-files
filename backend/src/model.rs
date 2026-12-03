@@ -458,16 +458,29 @@ impl StoredConnection {
             .filter(|value| *value > 0)
             .unwrap_or(0);
 
-        // Host-managed transport layers (SSH/HTTP/SOCKS): the host builds a
-        // static tunnel to the declared `host`/`port` binding fields and hands
-        // the plugin the local dial endpoint through `runtime`. Only tunnelled
-        // lifecycles carry the layers, so untunnelled behavior is untouched —
-        // legacy endpoint-only connections never reach here anyway (the host
-        // refuses transport layers without a host/port binding, issue #83).
-        let host_tunnelled = connection
+        // issue #104: providers declaring `proxy_route` are handed a
+        // host-managed SOCKS5 route in `runtime.proxy` for SSH/SOCKS5
+        // transport layers (no static tunnel, no host/port binding fields).
+        // The outer host route wins over a form-configured proxy.
+        let runtime_proxy = parse_runtime_proxy(runtime)?;
+
+        // Host-managed transport layers arrive either with a static tunnel
+        // (`runtime.host`/`runtime.port`) or with a proxy_route
+        // (`runtime.proxy`). A proxy_route connection must keep its stored
+        // endpoint: rewriting it with the empty runtime host would produce
+        // `scheme://user@:0` and fail endpoint parsing (issue #104).
+        let has_transport_layers = connection
             .get("transport_layers")
             .and_then(Value::as_array)
             .is_some_and(|layers| !layers.is_empty());
+        let host_tunnelled = has_transport_layers && runtime_proxy.is_none();
+        if host_tunnelled && (runtime_host.is_empty() || runtime_port == 0) {
+            return Err(
+                "Transport layers require runtime.host/runtime.port (static tunnel) or \
+                 runtime.proxy (proxy_route)"
+                    .to_string(),
+            );
+        }
         let mut endpoint = endpoint_for_lifecycle(
             external_config,
             Some(connection),
@@ -477,11 +490,7 @@ impl StoredConnection {
             host_tunnelled,
         )?;
 
-        // issue #104: providers declaring `proxy_route` are handed a
-        // host-managed SOCKS5 route in `runtime.proxy` for SSH/SOCKS5
-        // transport layers (no static tunnel, no host/port binding fields).
-        // The outer host route wins over a form-configured proxy.
-        let proxy = match parse_runtime_proxy(runtime)? {
+        let proxy = match runtime_proxy {
             Some(proxy) => Some(proxy),
             None => parse_proxy(external_config, connection_secrets)?,
         };
@@ -3543,6 +3552,61 @@ mod tests {
         assert_eq!(proxy.username, "proxyuser");
         assert_eq!(proxy.password, "proxy-pass");
         assert_eq!(proxy.url(), "proxyuser:proxy-pass@127.0.0.1:1080");
+    }
+
+    #[test]
+    fn proxy_route_without_static_tunnel_keeps_the_stored_endpoint() {
+        // issue #104 follow-up: the host sends transport_layers together with
+        // runtime.proxy and an empty runtime.host/port for proxy_route
+        // providers. The endpoint must stay intact instead of being rewritten
+        // to `ssh://user@:0` and rejected by the endpoint parser.
+        let params = json!({
+            "provider": { "id": "io.dbx.files.connection", "databaseType": "storage" },
+            "connection": {
+                "id": "conn-proxy-route",
+                "name": "proxy-route",
+                "external_config": {
+                    "protocol": "sftp",
+                    "endpoint": "ssh://user@example.com:22"
+                },
+                "transport_layers": [
+                    { "type": "socks5", "host": "127.0.0.1", "port": 1080 }
+                ]
+            },
+            "runtime": {
+                "host": "",
+                "port": 0,
+                "proxy": {
+                    "type": "socks5",
+                    "host": "127.0.0.1",
+                    "port": 1080
+                }
+            }
+        });
+        let stored = StoredConnection::from_lifecycle_params(&params).expect("proxy_route parses");
+        assert_eq!(stored.endpoint, "ssh://user@example.com:22");
+        let proxy = stored.proxy.expect("runtime.proxy becomes the connection proxy");
+        assert_eq!(proxy.url(), "127.0.0.1:1080");
+    }
+
+    #[test]
+    fn transport_layers_without_runtime_route_are_reported() {
+        let params = json!({
+            "provider": { "id": "io.dbx.files.connection", "databaseType": "storage" },
+            "connection": {
+                "id": "conn-layers-no-runtime",
+                "external_config": {
+                    "protocol": "sftp",
+                    "endpoint": "ssh://user@example.com:22"
+                },
+                "transport_layers": [
+                    { "type": "ssh", "host": "bastion.example.com", "port": 22 }
+                ]
+            }
+        });
+        let error = StoredConnection::from_lifecycle_params(&params).unwrap_err();
+        assert!(error.contains("runtime.host"), "{error}");
+        assert!(error.contains("runtime.proxy"), "{error}");
     }
 
     #[test]

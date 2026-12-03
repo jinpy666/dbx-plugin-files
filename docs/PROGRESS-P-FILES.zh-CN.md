@@ -2871,3 +2871,21 @@ port`（provider 的 `binding: host/port` 字段）。Files 的连接表单只�
 绑定字段；该等宿主 host/port 修复（`feature/scheduler-integration` 的
 condition-aware 校验）进入正式版后再补表单字段。当前建议用户使用
 SSH 或 SOCKS5 层（本版可用），HTTP 层待后续版本。
+
+## proxy_route 端点重写修复（2026-12-03，0.1.99-beta.1）
+
+**现象**：issue #104 follow-up，配置 SSH/SOCKS5 传输层后连接报
+`sftp endpoint is not a valid host[:port]`（endpoint 为 `ssh://user@ip:22`）。
+
+**根因**：proxy_route 连接仍携带 `transport_layers`，但宿主不下发静态隧道的
+`runtime.host/port`（空/0）。旧逻辑只要 `transport_layers` 非空就按静态隧道把
+端点重写成 `ssh://user@:0`，端点解析因此拒绝空 host。
+
+**修复**：先解析 `runtime.proxy`；存在 proxy 路由时不再走静态隧道重写，保留
+原始端点，由 per-remote SOCKS5 代理拨号。传输层既无 `runtime.proxy` 又无有效
+`runtime.host/port` 时返回明确契约错误。新增单测：
+`proxy_route_without_static_tunnel_keeps_the_stored_endpoint`、
+`transport_layers_without_runtime_route_are_reported`。
+
+**验证**：`cargo test --locked` 643 passed；`python3 scripts/validate_repo.py`
+通过。
