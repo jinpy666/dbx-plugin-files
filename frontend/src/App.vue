@@ -4832,6 +4832,12 @@ async function copyPublicLink(entry: FileEntry, side: PaneSide, askExpiry = fals
     // one with real user value here is the download file name; the URL is
     // generated with it baked in, so it cannot be edited afterwards.
     const options: Record<string, string> = {};
+    if (askHeaders && capabilities.value?.scheme !== "s3") {
+      // rclone only signs response-header overrides on the s3 backend
+      // (backend/command link); GCS/Azure presign has no equivalent.
+      showError({ key: "publicLinkHeadersUnsupported" });
+      return;
+    }
     if (askHeaders) {
       const raw = window.prompt(t("publicLinkFilenamePrompt"), entry.name);
       if (raw === null) return; // cancelled
@@ -6120,7 +6126,7 @@ onBeforeUnmount(() => {
         <button role="menuitem" @click="menuAction('copyName')"><FileText /> {{ t("copyName") }}</button>
         <button v-if="capabilities?.presign" role="menuitem" @click="menuAction('copyPublicLink')"><Link /> {{ t("copyPublicLink") }}</button>
         <button v-if="capabilities?.presign" role="menuitem" @click="menuAction('copyPublicLinkExpiring')"><Link /> {{ t("copyPublicLinkExpiring") }}</button>
-        <button v-if="capabilities?.presign && contextMenu.entry.kind === 'file'" role="menuitem" @click="menuAction('copyPublicLinkHeaders')"><Link /> {{ t("copyPublicLinkHeaders") }}</button>
+        <button v-if="capabilities?.presign && capabilities?.scheme === 's3' && contextMenu.entry.kind === 'file'" role="menuitem" @click="menuAction('copyPublicLinkHeaders')"><Link /> {{ t("copyPublicLinkHeaders") }}</button>
         <button v-if="capabilities?.chmod && canWrite" role="menuitem" @click="menuAction('chmod')"><ShieldCheck /> {{ t("chmodMenu") }}</button>
       </template>
     </div>

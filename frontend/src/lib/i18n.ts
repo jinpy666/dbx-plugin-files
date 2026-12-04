@@ -125,6 +125,7 @@ export const messages = {
     publicLinkExpiryInvalid: "Invalid expiry: use a number plus s/m/h/d, like 1h or 7d",
     copyPublicLinkHeaders: "Copy link with download name…",
     publicLinkFilenamePrompt: "Download file name (optional)",
+    publicLinkHeadersUnsupported: "Download-name links are only available on S3 connections",
     copiedPublicLink: "Public link copied",
     // 在 DBX 文件管理器中打开（filesystem-provider 交接）：按钮随宿主能力出现；
     // 活动栏为本地窗格时禁用——本地盘本来就在用户的文件管理器里。
@@ -812,6 +813,7 @@ export const messages = {
     publicLinkExpiryInvalid: "Caducidad no válida: usa un número más s/m/h/d, como 1h o 7d",
     copyPublicLinkHeaders: "Copiar enlace con nombre de descarga…",
     publicLinkFilenamePrompt: "Nombre del archivo de descarga (opcional)",
+    publicLinkHeadersUnsupported: "Los enlaces con nombre de descarga solo están disponibles en conexiones S3",
     copiedPublicLink: "Enlace público copiado",
     openInHostFileManager: "Abrir en DBX",
     openInHostFileManagerLocalOnly: "Solo las conexiones remotas se pueden abrir en DBX",
@@ -1482,6 +1484,7 @@ export const messages = {
     publicLinkExpiryInvalid: "Scadenza non valida: usa un numero più s/m/h/d, come 1h o 7d",
     copyPublicLinkHeaders: "Copia link con nome di download…",
     publicLinkFilenamePrompt: "Nome file di download (facoltativo)",
+    publicLinkHeadersUnsupported: "I link con nome di download sono disponibili solo per le connessioni S3",
     copiedPublicLink: "Link pubblico copiato",
     openInHostFileManager: "Apri in DBX",
     openInHostFileManagerLocalOnly: "Solo le connessioni remote possono essere aperte in DBX",
@@ -2152,6 +2155,7 @@ export const messages = {
     publicLinkExpiryInvalid: "有効期限が不正です: 1h や 7d のように数値 + s/m/h/d で指定してください",
     copyPublicLinkHeaders: "ダウンロード名付きリンクをコピー…",
     publicLinkFilenamePrompt: "ダウンロード時のファイル名（任意）",
+    publicLinkHeadersUnsupported: "ダウンロード名付きリンクは S3 接続でのみ利用できます",
     copiedPublicLink: "公開リンクをコピーしました",
     openInHostFileManager: "DBX で開く",
     openInHostFileManagerLocalOnly: "リモート接続のみ DBX で開けます",
@@ -2822,6 +2826,7 @@ export const messages = {
     publicLinkExpiryInvalid: "Expiração inválida: use um número seguido de s/m/h/d, como 1h ou 7d",
     copyPublicLinkHeaders: "Copiar link com nome de download…",
     publicLinkFilenamePrompt: "Nome do arquivo para download (opcional)",
+    publicLinkHeadersUnsupported: "Links com nome de download só estão disponíveis em conexões S3",
     copiedPublicLink: "Link público copiado",
     openInHostFileManager: "Abrir no DBX",
     openInHostFileManagerLocalOnly: "Somente conexões remotas podem ser abertas no DBX",
@@ -3492,6 +3497,7 @@ export const messages = {
     publicLinkExpiryInvalid: "有效期格式无效：请用数字加 s/m/h/d，如 1h 或 7d",
     copyPublicLinkHeaders: "复制带下载文件名的链接…",
     publicLinkFilenamePrompt: "下载文件名（可选）",
+    publicLinkHeadersUnsupported: "带下载文件名的链接仅支持 S3 连接",
     copiedPublicLink: "公开链接已复制",
     // 在 DBX 文件管理器中打开（filesystem-provider 交接）：按钮随宿主能力出现；
     // 活动栏为本地窗格时禁用——本地盘本来就在用户的文件管理器里。
@@ -4166,6 +4172,7 @@ export const messages = {
     publicLinkExpiryInvalid: "有效期格式無效：請用數字加 s/m/h/d，如 1h 或 7d",
     copyPublicLinkHeaders: "複製帶下載檔名的連結…",
     publicLinkFilenamePrompt: "下載檔名（選填）",
+    publicLinkHeadersUnsupported: "帶下載檔名的連結僅支援 S3 連線",
     copiedPublicLink: "公開連結已複製",
     openInHostFileManager: "在 DBX 中開啟",
     openInHostFileManagerLocalOnly: "僅遠端連線支援在 DBX 中開啟",

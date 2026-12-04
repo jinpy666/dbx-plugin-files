@@ -1458,11 +1458,12 @@ fn s3_family_parameters(connection: &StoredConnection) -> Result<Value, String> 
     };
     insert_str(&mut params, "provider", provider);
     if connection.protocol == "s3"
-        && !matches!(provider, "AWS" | "Other")
+        && !matches!(connection.s3_provider.trim(), "" | "auto" | "AWS")
         && connection.endpoint.trim().is_empty()
     {
         return Err(format!(
-            "S3 provider '{provider}' requires a non-empty endpoint (the vendor's S3 URL)"
+            "S3 provider '{}' requires a non-empty endpoint (the vendor's S3 URL)",
+            connection.s3_provider.trim()
         ));
     }
     if let Some((_, example)) = S3_ENDPOINT_REQUIRED
