@@ -107,7 +107,19 @@ echo "==> starting MinIO (:${MINIO_PORT})"
 # bitnamilegacy/minio 保留社区版镜像归档（多架构，2025.7.23 为下架前最后
 # 日期型 tag），容器启动约定与官方镜像兼容（MINIO_ROOT_* + server /data）。
 ensure_image "bitnamilegacy/minio:2025.7.23"
-ensure_image "$RCLONE_IMAGE" "mirror.gcr.io/rclone/rclone:1.75.2"
+# 备用引用沿用目标 tag（镜像源可能滞后，版本断言在下方统一做），避免
+# fallback 悄悄换成旧引擎。
+ensure_image "$RCLONE_IMAGE" "mirror.gcr.io/rclone/rclone:${RCLONE_IMAGE##*:}"
+# rclone 镜像版本必须与插件引擎同一 minor（fallback 镜像源滞后时直接失败，
+# 不用旧版本跑出假绿）。
+rclone_image_version="$(docker run --rm "$RCLONE_IMAGE" version 2>/dev/null | head -n1)"
+case "$rclone_image_version" in
+  "rclone v1.76."*) ;;
+  *)
+    echo "FAIL: rclone image reports '${rclone_image_version:-<empty>}', want v1.76.x" >&2
+    exit 1
+    ;;
+esac
 docker rm -f dbx-files-minio-test >/dev/null 2>&1 || true
 # Bitnami 镜像数据目录是 /bitnami/minio/data（entrypoint 自动建并 chown 到非
 # root 运行用户），默认 Cmd 已带 server 启动——显式追加 "server /data" 反而
