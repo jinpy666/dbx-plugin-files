@@ -2902,11 +2902,17 @@ CI 产出 5 架构 zip + SHA256SUMS。
 
 **新后端（2）**：`dosya`（API key → `api_key`，workspace/api_url 走高级 JSON）、
 `kdrive`（OAuth `client_id`/`token`/`endpoint`；PKCE 无 client_secret）。
-两者均为一级通用协议，`PROTOCOLS` 86→93、`GENERIC_PROTOCOLS` 53→55。
+两者均为一级通用协议，`PROTOCOLS` 86→93、`GENERIC_PROTOCOLS` 53→55；
+表单实际展示 87 种（5 个 S3 厂商改为 provider 预设，见下）。
 
-**新 S3 厂商（5）**：`autonomys`/`cellar`/`infomaniak`/`neon`/`relaix` 作为
-S3 家族协议（`provider` 签名 + 必填 endpoint），`S3_FAMILY_PROTOCOLS` 17→22，
-manifest 七语标签与表单门禁同步。
+**新 S3 厂商（5）改走 provider 预设（连接表单优化轮，2026-12-04）**：
+`autonomys`/`cellar`/`infomaniak`/`neon`/`relaix` 不再各占一个协议位，改为
+`s3` 表单里的 `s3_provider` 预设（auto/AWS/Minio/Autonomys/Cellar/
+Infomaniak/Neon/RelAix/Other）。preset 直接写 rclone `provider`；
+`auto` 保留 endpoint 启发式（空=AWS，有值=Other）；非 AWS/Other 的 preset
+强制 endpoint。5 个旧协议值保留在 `PROTOCOLS`/`rclone_type`/provider 映射里作
+兼容别名（MCP/导入直写仍可用），`S3_FAMILY_PROTOCOLS` 保持 17。协议下拉
+92→87，`s3_provider` 同步进 MCP 内联参数（`s3Provider`）。
 
 **provider 表**：`providers_v1.75.1.json` → `providers_v1.76.0.json`（71 后端）。
 生成规则修正：`Required` 但带默认值的选项（如 iclouddrive `service`、pixeldrain
@@ -2938,9 +2944,17 @@ manifest 七语标签与表单门禁同步。
 - 发布二进制的 `rclone config providers` 与内嵌
   `providers_v1.76.0.json` 逐项一致（71 后端）。
 
+**连接表单顺序与文案（零存储变更）**：字段重排为「基础 → 地址 → 结构 →
+凭据 → 选项 → 根/门禁 → 高级 JSON」，修掉 `config` 夹在 endpoint 与 bucket
+中间的问题；s3 的 AK/SK 移到 bucket 之后，`s3_provider` 紧跟 protocol。
+补充 endpoint（S3 先选预设）、root（空=/ 用默认根）、lock_to_root（仅 root
+设置时生效）、read_only（删除由 allow delete 单独控制）七语文案。
+高级字段渐进披露依赖宿主 `all_of`（v0.6.16+），本轮不做，单独立项。
+协议下拉分组/搜索属宿主能力，已记录 `HOST_FEEDBACK` F-6。
+
 **验证**：
-- `cargo test --locked`：645 passed（含新增 index/link 选项单测）。
-- `node scripts/connection-forms/verify.mjs files`：PASS（92 协议 ×2 = 187 组合，
+- `cargo test --locked`：646 passed（含新增 index/link、S3 preset/别名单测）。
+- `node scripts/connection-forms/verify.mjs files`：PASS（87 协议 ×2 = 174 组合，
   七语标签/描述/占位符/选项断言）。
 - `pnpm typecheck` / `pnpm test`（786 passed）/ `pnpm build`：通过。
 - `python3 scripts/validate_repo.py`：PASS（87 dispatch arms == 白名单）。

@@ -162,10 +162,9 @@ pub const GENERIC_PROTOCOLS: [&str; 55] = [
 /// extra backend options (issue #96). Must mirror the match arm in
 /// `params_for` and the `Advanced options (JSON)` `visible_when` list in
 /// `manifest.json`.
-pub const S3_FAMILY_PROTOCOLS: [&str; 22] = [
+pub const S3_FAMILY_PROTOCOLS: [&str; 17] = [
     "s3", "gcs", "oss", "cos", "obs", "qiniu", "r2", "wasabi", "spaces", "scaleway",
-    "idrive", "us3", "ecloud", "nos", "bos", "tos", "ks3", "autonomys", "cellar",
-    "infomaniak", "neon", "relaix",
+    "idrive", "us3", "ecloud", "nos", "bos", "tos", "ks3",
 ];
 
 /// Egress proxy protocol of a connection. Maps onto the rclone ftp/sftp
@@ -290,6 +289,11 @@ pub struct StoredConnection {
     pub custom_config: Value,
     // --- s3 ---
     pub bucket: String,
+    /// Vendor provider signature for the `s3` protocol (`external_config.
+    /// s3_provider`): `auto` keeps the endpoint heuristic, any other value
+    /// is the rclone `provider` option. The pre-v1.76 vendor protocols
+    /// (autonomys/cellar/infomaniak/neon/relaix) keep their own mapping.
+    pub s3_provider: String,
     // --- http-family TLS (engine per-group rcd routing) ---
     /// Skip TLS certificate verification (`external_config.no_check_certificate`).
     /// The s3-family backends expose no per-remote TLS option; the engine
@@ -523,6 +527,7 @@ impl StoredConnection {
             service: optional_string(external_config, "service"),
             custom_config,
             bucket: optional_string(external_config, "bucket"),
+            s3_provider: optional_string(external_config, "s3_provider"),
             no_check_certificate: bool_field(external_config, "no_check_certificate", false),
             gcs_auth_mode: optional_string(external_config, "gcs_auth_mode"),
             credential: secret_string(connection_secrets, "credential"),
@@ -3226,14 +3231,14 @@ mod tests {
         // protocols (r2..ks3) mirror the s3-family gating exactly.
         let s3_vendors = [
             "r2", "wasabi", "spaces", "scaleway", "idrive", "us3", "ecloud", "nos", "bos",
-            "tos", "ks3", "autonomys", "cellar", "infomaniak", "neon", "relaix",
+            "tos", "ks3",
         ];
         let mut bucket_protocols = vec!["s3", "gcs", "obs", "oss", "cos", "qiniu"];
         bucket_protocols.extend_from_slice(&s3_vendors);
         let mut key_protocols = vec!["s3", "obs", "oss", "qiniu"];
         key_protocols.extend_from_slice(&[
             "r2", "wasabi", "spaces", "scaleway", "idrive", "us3", "ecloud", "nos", "bos",
-            "tos", "ks3", "autonomys", "cellar", "infomaniak", "neon", "relaix",
+            "tos", "ks3",
         ]);
         key_protocols.extend_from_slice(&[
             "azurefiles", "b2", "cloudinary", "imagekit", "internetarchive", "qingstor",
@@ -3251,6 +3256,7 @@ mod tests {
         ]);
         let expects: &[(&str, &[&str])] = &[
             ("bucket", &bucket_protocols),
+            ("s3_provider", &["s3"]),
             ("container", &["azblob"]),
             ("account_name", &["azblob"]),
             ("account_key", &["azblob"]),

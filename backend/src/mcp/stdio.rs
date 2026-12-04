@@ -207,6 +207,7 @@ pub(crate) fn inline_connection_properties() -> Value {
         "description": protocols },
     "root": { "type": "string", "description": "Root path; operations are confined under it" },
     "bucket": { "type": "string", "description": "Bucket (s3/gcs/obs/oss/cos/qiniu and the S3-compatible vendor protocols r2/wasabi/spaces/scaleway/idrive/us3/ecloud/nos/bos/tos/ks3); optional except gcs — leave empty to list all buckets at the connection root" },
+    "s3Provider": { "type": "string", "description": "S3 provider preset (s3): auto, AWS, Minio, Autonomys, Cellar, Infomaniak, Neon, RelAix, Other" },
     "container": { "type": "string", "description": "Azure Blob container (azblob)" },
     "accountName": { "type": "string", "description": "Azure Storage account name (azblob)" },
     "gcsAuthMode": { "type": "string", "description": "GCS authentication mode: service_account or adc" },

@@ -60,7 +60,6 @@ export const GENERIC_PROTOCOL_IDS: ReadonlySet<string> = new Set([
 export const S3_FAMILY_PROTOCOL_IDS: ReadonlySet<string> = new Set([
   "s3", "gcs", "oss", "cos", "obs", "qiniu", "r2", "wasabi", "spaces",
   "scaleway", "idrive", "us3", "ecloud", "nos", "bos", "tos", "ks3",
-  "autonomys", "cellar", "infomaniak", "neon", "relaix",
 ]);
 
 /**

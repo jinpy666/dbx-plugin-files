@@ -1547,6 +1547,7 @@ fn inline_connection_schema_covers_every_mapped_key() {
         // config-bound keys, in stored_connection_from_inline mapping order
         "root",
         "bucket",
+        "s3Provider",
         "endpoint",
         "region",
         "container",
@@ -1655,6 +1656,7 @@ fn manifest_fields_are_fully_covered_by_inline_mapping() {
     let config_map: &[(&str, &str)] = &[
         ("root", "root"),
         ("bucket", "bucket"),
+        ("s3_provider", "s3Provider"),
         ("endpoint", "endpoint"),
         ("region", "region"),
         ("container", "container"),

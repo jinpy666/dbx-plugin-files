@@ -1381,12 +1381,49 @@ const S3_ENDPOINT_REQUIRED: &[(&str, &str)] = &[
     ("relaix", "https://s3-gw1.relaix.net"),
 ];
 
+/// Provider signatures offered by the `s3_provider` preset select. `auto`
+/// keeps the endpoint heuristic; every other offered value is the rclone
+/// `provider` option verbatim.
+const S3_PROVIDER_PRESETS: &[&str] = &[
+    "AWS",
+    "Minio",
+    "Autonomys",
+    "Cellar",
+    "Infomaniak",
+    "Neon",
+    "RelAix",
+    "Other",
+];
+
 /// s3 + the S3-compatible quick protocols, all mapping onto the rclone `s3`
 /// backend. Provider values verified against `rclone config providers s3`
-/// Examples on v1.75.1.
+/// Examples on v1.75.1 (v1.76.0 for the newer vendor profiles).
 fn s3_family_parameters(connection: &StoredConnection) -> Result<Value, String> {
     let mut params = Map::new();
-    let provider = match connection.protocol.as_str() {
+    let provider = if connection.protocol == "s3" {
+        // The preset select (v1.76 vendor consolidation) wins; `auto` and
+        // stored connections from before the select keep the endpoint
+        // heuristic.
+        match connection.s3_provider.trim() {
+            "" | "auto" => {
+                if connection.endpoint.trim().is_empty() {
+                    "AWS"
+                } else {
+                    "Other"
+                }
+            }
+            preset => {
+                if !S3_PROVIDER_PRESETS.contains(&preset) {
+                    return Err(format!(
+                        "unknown s3_provider '{preset}'; expected one of {}",
+                        S3_PROVIDER_PRESETS.join(", ")
+                    ));
+                }
+                preset
+            }
+        }
+    } else {
+        match connection.protocol.as_str() {
         "oss" => "Alibaba",
         "cos" => "TencentCOS",
         "obs" => "HuaweiOBS",
@@ -1417,8 +1454,17 @@ fn s3_family_parameters(connection: &StoredConnection) -> Result<Value, String> 
         // provider") is the generic signature set.
         _ if connection.endpoint.trim().is_empty() => "AWS",
         _ => "Other",
+        }
     };
     insert_str(&mut params, "provider", provider);
+    if connection.protocol == "s3"
+        && !matches!(provider, "AWS" | "Other")
+        && connection.endpoint.trim().is_empty()
+    {
+        return Err(format!(
+            "S3 provider '{provider}' requires a non-empty endpoint (the vendor's S3 URL)"
+        ));
+    }
     if let Some((_, example)) = S3_ENDPOINT_REQUIRED
         .iter()
         .find(|(protocol, _)| *protocol == connection.protocol.as_str())
@@ -1967,6 +2013,7 @@ mod tests {
             service: String::new(),
             custom_config: Value::Object(Map::new()),
             bucket: String::new(),
+            s3_provider: "auto".to_string(),
             no_check_certificate: false,
             gcs_auth_mode: "service_account".to_string(),
             credential: String::new(),
@@ -2382,6 +2429,55 @@ mod tests {
             let params = param_map(&connection);
             assert_eq!(params["provider"], "Other", "{protocol} rides the Other signature");
             assert_eq!(params["endpoint"], endpoint, "{protocol} endpoint verbatim");
+        }
+    }
+
+    /// v1.76 vendor consolidation: the five new providers are presets on the
+    /// `s3` protocol instead of first-class protocols, while the old protocol
+    /// values stay valid aliases for stored records and MCP callers.
+    #[test]
+    fn params_for_s3_provider_presets_and_legacy_aliases() {
+        // The preset wins over the endpoint heuristic.
+        let mut connection = fixture("s3");
+        connection.access_key_id = "AK".into();
+        connection.secret_access_key = secret("sk");
+        connection.endpoint = "https://s3.auto-drive.autonomys.xyz".into();
+        connection.s3_provider = "Neon".into();
+        assert_eq!(param_map(&connection)["provider"], "Neon");
+
+        // `auto` keeps the heuristic: empty endpoint -> AWS, set -> Other.
+        let mut connection = fixture("s3");
+        connection.access_key_id = "AK".into();
+        connection.secret_access_key = secret("sk");
+        assert_eq!(param_map(&connection)["provider"], "AWS");
+        connection.endpoint = "https://svc.example.com".into();
+        assert_eq!(param_map(&connection)["provider"], "Other");
+
+        // Presets without a default endpoint require one.
+        let mut connection = fixture("s3");
+        connection.s3_provider = "Neon".into();
+        let error = params_for(&connection).unwrap_err();
+        assert!(error.contains("requires a non-empty endpoint"), "{error}");
+
+        // Unknown presets are rejected instead of leaking into config/create.
+        let mut connection = fixture("s3");
+        connection.s3_provider = "nope".into();
+        let error = params_for(&connection).unwrap_err();
+        assert!(error.contains("unknown s3_provider"), "{error}");
+
+        // Legacy vendor protocol values keep their provider signatures.
+        for (protocol, provider, endpoint) in [
+            ("autonomys", "Autonomys", "https://s3.auto-drive.autonomys.xyz"),
+            ("cellar", "Cellar", "https://cellar-c2.services.clever-cloud.com"),
+            ("infomaniak", "Infomaniak", "https://s3.swiss-backup01.infomaniak.com"),
+            ("neon", "Neon", "https://s3.eu-central-1.neon.tech"),
+            ("relaix", "RelAix", "https://s3-gw1.relaix.net"),
+        ] {
+            let mut connection = fixture(protocol);
+            connection.access_key_id = "AK".into();
+            connection.secret_access_key = secret("sk");
+            connection.endpoint = endpoint.into();
+            assert_eq!(param_map(&connection)["provider"], provider, "{protocol}");
         }
     }
 
@@ -3933,6 +4029,7 @@ mod manifest_matrix {
             "email" => json!("alice@example.com"),
             "repo_name" => json!("library"),
             "bucket" => json!("demo"),
+            "s3_provider" => json!("auto"),
             "container" => json!("demo-container"),
             "account_name" => json!("account"),
             "account_key" => json!(secret("azkey")),
