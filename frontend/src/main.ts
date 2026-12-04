@@ -1,3 +1,6 @@
+// 必须先于 App（及其静态引入的 PDF renderer）求值：去掉 PDF.js 的外部
+// worker 请求，见 lib/pdfWorkerShim.ts。
+import "./lib/pdfWorkerShim";
 import { createApp } from "vue";
 import App from "./App.vue";
 import "./style.css";

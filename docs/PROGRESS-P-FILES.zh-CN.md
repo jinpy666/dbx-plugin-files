@@ -2889,3 +2889,33 @@ SSH 或 SOCKS5 层（本版可用），HTTP 层待后续版本。
 
 **验证**：`cargo test --locked` 643 passed；`python3 scripts/validate_repo.py`
 通过。
+
+## #106 PDF 预览卡在「正在加载 PDF…」（2026-12-04）
+
+**现象**：插件内预览 PDF 时查看器外壳出现，页码显示 `1 / -`、`0 页`，
+中央一直停在「正在加载 PDF…」；同一文件下载到本地用系统查看器正常，
+Word/Excel 预览正常。
+
+**根因**：PDF renderer（`@file-viewer/renderer-pdf`）先尝试外部 Worker
+`new Worker('vendor/pdf/pdf.worker.mjs')`。插件是单文件 UI（`ui/index.html`
+是唯一产物），宿主的资源协议对不存在的路径不返回 404 而是让请求悬空，
+`worker.promise` 永不落定，renderer 的「包内 worker 兜底」分支也就永远
+轮不到，`getDocument` 一直挂起——与截图里的 0 页/加载中完全一致。
+
+**修复**：`frontend/src/lib/pdfWorkerShim.ts` 在应用启动时（`main.ts` 首位
+导入）静态引入包内 `pdf.worker.mjs`。该模块求值时会设置
+`globalThis.pdfjsWorker.WorkerMessageHandler`，renderer 的 `createPdfWorker`
+看到它就直接走包内 fake worker，完全不再发起外部 Worker 请求。
+
+**复验**：本地静态服务 + 「`vendor/**` 请求永不返回」的模拟宿主协议
+（复现用户截图：旧构建 15s 后仍是 1/-、0 页、加载中）：
+
+- 旧构建（0.1.99-beta.1 的 ui）：PDF 永远停在加载中；
+- 新构建：同一条件下正常渲染第 1 页（`1 / 1`），且没有任何 `vendor/pdf/*`
+  请求。
+
+`vitest` 新增 `pdfWorkerShim.spec.ts`（断言全局 handler 已注册）。
+
+**边界**：引用预定义 CMap（如 GBK-EUC-H）且未内嵌字体的 PDF 仍需
+`vendor/pdf/cmaps/*` 资产，插件内没有该目录；这类文件会少字/空白页，
+属另一项待办（需要把 PDF 资产随包分发，或换用内嵌字体的预览链路）。
