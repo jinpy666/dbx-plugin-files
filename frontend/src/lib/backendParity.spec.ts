@@ -48,6 +48,7 @@ const GOLDEN_BACKEND_METHODS: ReadonlySet<string> = new Set([
   "files/download/start",
   "files/extract",
   "files/hashsum",
+  "files/index",
   "files/info",
   "files/list",
   "files/listCancel",

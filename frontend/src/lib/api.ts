@@ -52,6 +52,8 @@ export function normalizeEntries(entries: readonly FileEntry[]): FileEntry[] {
 }
 
 export interface FileCapabilities {
+  /** rclone backend type (`s3`, `gcs`, `azureblob`, `sftp`, `local`, …). */
+  scheme?: string;
   copy: boolean;
   rename: boolean;
   presign: boolean;
@@ -66,7 +68,7 @@ export interface FileCapabilities {
   bucketRooted?: boolean;
   /** namespace 浏览：根目录直接列出桶，「新建文件夹」在该根上是「新建桶」。 */
   bucketNamespace?: boolean;
-  [key: string]: boolean | undefined;
+  [key: string]: boolean | string | undefined;
 }
 
 export class FilesApiError extends Error {

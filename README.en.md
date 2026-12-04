@@ -30,16 +30,16 @@ storage, keep your habits.
 | Constrain risky operations | Read-only mode, delete protection, root-path locking, and per-connection timeouts |
 | Automate repetitive work | 13 MCP tools reuse connections, policies, and permission boundaries: digest→cursor paging, two-phase deletes |
 
-## Supported backends (85)
+## Supported backends (87)
 
 Powered by a managed rclone rcd engine with one connection form for all: 32 mainstream
-backends get dedicated forms, the remaining 53 generic backends plug in through common
+backends get dedicated forms, the remaining 55 generic backends plug in through common
 fields plus JSON options (unknown options are rejected alongside the list of valid names).
 
 | Category | Backends |
 | --- | --- |
 | **Local & network filesystems (8)** | Local disk (fs), SMB / CIFS, WebDAV, FTP, SFTP (OpenDAL), SFTP native (russh, password support), HTTP, HDFS |
-| **Object storage (31)** | AWS S3 / MinIO, Google Cloud Storage, Azure Blob, Azure Files, Alibaba Cloud OSS, Tencent Cloud COS, Huawei OBS, Qiniu Kodo, Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, Scaleway, IDrive e2, UCloud US3, China Mobile EOS, Netease NOS, Baidu BOS, Volcengine TOS, Kingsoft KS3, Oracle Object Storage, QingStor, OpenStack Swift, Storj, Tardigrade, Sia, Internet Archive, Akamai NetStorage, ImageKit, Cloudinary, DOI |
+| **Object storage (31)** | AWS S3 / MinIO, Google Cloud Storage, Azure Blob, Azure Files, Alibaba Cloud OSS, Tencent Cloud COS, Huawei OBS, Qiniu Kodo, Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, Scaleway, IDrive e2, UCloud US3, China Mobile EOS, Netease NOS, Baidu BOS, Volcengine TOS, Kingsoft KS3, Oracle Object Storage, QingStor, OpenStack Swift, Storj, Tardigrade, Sia, Internet Archive, Akamai NetStorage, ImageKit, Cloudinary, DOI (S3-compatible vendors such as Autonomys, Cellar, Infomaniak, Neon and RelAix plug in through the S3 form's provider preset) |
 | **International cloud drives (23)** | Google Drive, Google Photos (read-only), Dropbox, OneDrive, iCloud Drive, Box, pCloud, Mega, Proton Drive, Yandex Disk, Koofr, Seafile, Jottacloud, Mail.ru Cloud, HiDrive, Filen, Internxt, OpenDrive, SugarSync, Zoho WorkDrive, premiumize.me, Put.io, Drime |
 | **China cloud drives (2)** | Alibaba Drive (resource / share / backup), Huawei Drive |
 | **File transfer & relay services (8)** | PikPak, Files.com, 1Fichier, FileLu, Gofile, Linkbox, Pixeldrain, Uloz.to |
@@ -64,9 +64,9 @@ fields plus JSON options (unknown options are rejected alongside the list of val
 
 ## Highlights
 
-- 85 backend options on one engine (full list above): local filesystems, S3/MinIO,
+- 87 backend options on one engine (full list above): local filesystems, S3/MinIO,
   Alibaba Cloud OSS, Tencent Cloud COS, Huawei OBS, Cloudflare R2, WebDAV, FTP, SFTP,
-  SMB/CIFS — 32 mainstream backends get dedicated forms; the remaining 53 generic
+  SMB/CIFS — 32 mainstream backends get dedicated forms; the remaining 55 generic
   rclone backends plug in through common fields plus JSON options, with unknown
   options rejected alongside the list of valid names.
 - Consistent browse, read, upload, download, copy, move, rename, and delete operations.

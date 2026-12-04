@@ -42,9 +42,9 @@
   - `macos`（macos-15）：装 macfuse 后用官方同款参数交叉出 amd64 + arm64（CGO）；
   - `release`：聚合产物、生成 `SHA256SUMS`，在 `v<上游版本>-dbx.<n>` tag 上发 GitHub Release。
 - 依赖工具：`make doc` 需要 pandoc（三个 job 均已安装）+ python3（runner 自带）。
-- 版本号约定：`v<上游版本>-dbx.<fork 序号>`，如 `v1.75.2-dbx.1`；须为 semver
+- 版本号约定：`v<上游版本>-dbx.<fork 序号>`，如 `v1.76.0-dbx.1`；须为 semver
   （resource_windows.go 校验，剥 v 前缀后解析），tag 名同时是 `fs.Version`
-  与产物名的一部分（`rclone-v1.75.2-dbx.1-osx-arm64.zip`）。
+  与产物名的一部分（`rclone-v1.76.0-dbx.1-osx-arm64.zip`）。
 - 产物命名与官方完全一致（`rclone-<version>-<os>-<arch>.zip`，darwin→osx），
   由 `bin/cross-compile.go` 自动保证。
 
@@ -52,22 +52,33 @@
 
 fork 首个 Release 发布后，更新 dbx-plugin-files 的 `scripts/fetch-rclone.sh`：
 
-1. `RCLONE_VERSION="v1.75.1-dbx.1"` → `"v1.75.2-dbx.1"`；
+1. `RCLONE_VERSION="v1.75.2-dbx.2"` → `"v1.76.0-dbx.1"`；
 2. `pinned_sha256()` 中 5 个 zip 的 SHA256 → fork Release `SHA256SUMS` 的值；
 3. 下载源：临时切换可直接 `RCLONE_REPO=jinpy666/rclone`（自定义仓库没有
    downloads.rclone.org 回退）；长期切换把脚本内 `RCLONE_REPO` 默认值改为
    fork 仓库。
 
 版本冒烟检查 `rclone $RCLONE_VERSION` 无需改动：fork 的 `fs.Version` 即
-`v1.75.2-dbx.1`，`rclone --version` 输出 `rclone v1.75.2-dbx.1` 正好匹配。
+`v1.76.0-dbx.1`，`rclone --version` 输出 `rclone v1.76.0-dbx.1` 正好匹配。
 
 ## 5. 上游同步流程
 
 1. `check-upstream` 定时任务发现上游新 Release 会自动开 issue。
 2. 同步：`git remote add upstream https://github.com/rclone/rclone` →
-   `git fetch upstream` → `git merge upstream/master`（解决冲突时优先保上游）。
+   `git fetch upstream`。
+   - **补丁版本**（x.y.Z 走 `vX.Y-stable` 分支）：`git merge upstream/master`
+     即可，与 dbx 基线同源。
+   - **minor 版本**（从 master 切出）：不要再 merge 旧 release 基线——v1.76.0
+     对 v1.75-stable 产生 70+ 条 cherry-pick 假冲突。正确做法是
+     `git checkout -b dbx-<ver> upstream-tag`，重放 fork 本地改动
+     （`dbx-plugin-build.yml`、`bin/make_rc_docs.sh` no-op、sftp
+     `chmod`/`stat` 补丁）后重建分支（2026-12-04 实践）。
 3. 同步后必跑 `go test` 与 `make quicktest`（有条件再跑 racequicktest），
-   通过后打新 tag `dbx-v<上游版本>-<序号+1>` 触发构建。
+   通过后打新 tag `v<上游版本>-dbx.<序号+1>` 触发构建（tag 必须以 `v` 开头，
+   否则 release job 的 `startsWith(refs/tags/v)` 不成立）。若 tag push
+   没有生成 run（2026-12-04 v1.76.0-dbx.1 实测出现过），手动补一发：
+   `gh workflow run dbx-plugin-build.yml --repo <fork> --ref <tag>`，
+   dispatch 的 `github.ref` 同样是 `refs/tags/...`，release job 照常触发。
 4. 注意：GitHub 会在仓库 60 天无活动后停用 scheduled workflow，
    `check-upstream` 的 cron 需要仓库保持活动（任何 push/issue 均可）。
 

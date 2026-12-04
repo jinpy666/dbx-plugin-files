@@ -1204,6 +1204,30 @@ impl Plugin {
                 }
                 Ok(json!({ "success": true, "transport": "native", "jobId": Option::<String>::None }))
             }
+            "files/index" => {
+                // rclone v1.76 `operations/index`: static listings written
+                // into the remote tree. Write-side gate; the rc call is
+                // unbounded because it walks and uploads per directory.
+                let request: model::IndexRequest = parse(params)?;
+                let index_name = request.validated_index_name()?;
+                let binding = self.rclone.binding(&request.connection_id)?;
+                ensure_binding_writable(&binding)?;
+                let client = self.rclone.client_for_binding(&binding).await?;
+                rclone::ops::index(
+                    &client,
+                    &rclone::call_fs(&binding),
+                    &request.path,
+                    &binding.root,
+                    binding.lock_to_root,
+                    &index_name,
+                    request.link_index,
+                    request.no_mod_time,
+                    request.max_depth,
+                )
+                .await?;
+                self.audit_id(&request.connection_id, "files/index", &request.path, "ok")?;
+                Ok(json!({ "success": true, "index": index_name }))
+            }
             "files/publicLink" => {
                 let request: model::PublicLinkRequest = parse(params)?;
                 let binding = self.rclone.binding(&request.connection_id)?;
@@ -1212,15 +1236,38 @@ impl Plugin {
                 // `operations/publiclink` (`expire` duration) for backends
                 // that support expiring links (s3 presign URLs); backends
                 // without public links surface rclone's own error text.
-                let url = rclone::ops::public_link(
-                    &client,
-                    &rclone::call_fs(&binding),
-                    &request.path,
-                    &binding.root,
-                    binding.lock_to_root,
-                    request.expire_secs,
-                )
-                .await?;
+                // rclone v1.76: signed response-header overrides go through
+                // the s3 backend's `link` command instead (s3-only).
+                let options = request.options.unwrap_or_default();
+                let url = if options.is_empty() {
+                    rclone::ops::public_link(
+                        &client,
+                        &rclone::call_fs(&binding),
+                        &request.path,
+                        &binding.root,
+                        binding.lock_to_root,
+                        request.expire_secs,
+                    )
+                    .await?
+                } else {
+                    if binding.backend_type != "s3" {
+                        return Err(format!(
+                            "link response-header overrides are only supported on S3-style \
+                             connections (got '{}')",
+                            binding.backend_type
+                        ));
+                    }
+                    rclone::ops::public_link_with_options(
+                        &client,
+                        &rclone::call_fs(&binding),
+                        &request.path,
+                        &binding.root,
+                        binding.lock_to_root,
+                        request.expire_secs,
+                        &options,
+                    )
+                    .await?
+                };
                 Ok(json!({ "url": url }))
             }
 

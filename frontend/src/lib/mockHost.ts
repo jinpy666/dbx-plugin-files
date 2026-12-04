@@ -563,6 +563,19 @@ export function installMockHost() {
         const query = expireSecs !== undefined ? `&ExpireSecs=${expireSecs}` : "";
         return { url: `https://mock.example/presigned${path}?X-Expires=audit${query}` };
       }
+      case "files/index": {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        const path = str("path");
+        assertOk(path);
+        const entry = treeFor(p.connectionId).get(path.replace(/\/+$/, ""));
+        if (!entry || entry.kind !== "dir") throw new Error(`NotFound: ${path}`);
+        // 浏览器演示态不落盘：只回执写入的清单文件名（真实后端由
+        // operations/index 在每个目录写 index.html）。
+        const indexName = typeof p.indexName === "string" && p.indexName.trim()
+          ? p.indexName.trim()
+          : "index.html";
+        return { success: true, index: indexName };
+      }
       case "files/quickPaths": {
         const source = treeFor(p.connectionId);
         // mock 无真实 $HOME：远端树返回根目录 + 实际存在的样例目录 chips；
