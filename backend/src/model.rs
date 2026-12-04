@@ -39,7 +39,7 @@ pub const JSON_CHUNK_BYTES: usize = 1024 * 1024;
 /// (stored `service` + JSON parameters). Stored connections from the
 /// OpenDAL era (`opendal-custom`) are normalized onto `rclone-custom` at
 /// parse time — the alias never reaches the engine.
-pub const PROTOCOLS: [&str; 86] = [
+pub const PROTOCOLS: [&str; 93] = [
     "fs",
     "s3",
     "gcs",
@@ -49,8 +49,10 @@ pub const PROTOCOLS: [&str; 86] = [
     "cos",
     "qiniu",
     // S3-compatible vendor profiles: dedicated provider signatures on the
-    // rclone `s3` backend (r2/wasabi/spaces/scaleway/idrive/us3/ecloud/nos)
-    // or the `Other` signature with a mandatory endpoint (bos/tos/ks3).
+    // rclone `s3` backend (r2/wasabi/spaces/scaleway/idrive/us3/ecloud/nos,
+    // plus the v1.76 provider profiles autonomys/cellar/infomaniak/neon/
+    // relaix) or the `Other` signature with a mandatory endpoint
+    // (bos/tos/ks3).
     "r2",
     "wasabi",
     "spaces",
@@ -62,6 +64,11 @@ pub const PROTOCOLS: [&str; 86] = [
     "bos",
     "tos",
     "ks3",
+    "autonomys",
+    "cellar",
+    "infomaniak",
+    "neon",
+    "relaix",
     "webdav",
     "ftp",
     "sftp",
@@ -90,6 +97,7 @@ pub const PROTOCOLS: [&str; 86] = [
     "compress",
     "crypt",
     "doi",
+    "dosya",
     "drime",
     "fichier",
     "filefabric",
@@ -108,6 +116,7 @@ pub const PROTOCOLS: [&str; 86] = [
     "internetarchive",
     "internxt",
     "jottacloud",
+    "kdrive",
     "linkbox",
     "mailru",
     "mega",
@@ -137,15 +146,15 @@ pub const PROTOCOLS: [&str; 86] = [
 /// Protocols whose backend type is the protocol value itself and whose
 /// parameters travel verbatim in the `config` JSON field (`external_config.
 /// config` → `config/create` parameters). The form carries the same list.
-pub const GENERIC_PROTOCOLS: [&str; 53] = [
+pub const GENERIC_PROTOCOLS: [&str; 55] = [
     "alias", "archive", "azurefiles", "b2", "box", "chunker", "cloudinary", "combine",
-    "compress", "crypt", "doi", "drime", "fichier", "filefabric", "filelu", "filen",
-    "filescom", "gofile", "google photos", "hasher", "hdfs", "hidrive", "http",
+    "compress", "crypt", "doi", "dosya", "drime", "fichier", "filefabric", "filelu",
+    "filen", "filescom", "gofile", "google photos", "hasher", "hdfs", "hidrive", "http",
     "huaweidrive", "iclouddrive", "imagekit", "internetarchive", "internxt",
-    "jottacloud", "linkbox", "mailru", "mega", "memory", "netstorage", "opendrive",
-    "oracleobjectstorage", "pikpak", "pixeldrain", "premiumizeme", "protondrive",
-    "putio", "qingstor", "quatrix", "shade", "sharefile", "sia", "storj", "sugarsync",
-    "swift", "tardigrade", "ulozto", "union", "zoho",
+    "jottacloud", "kdrive", "linkbox", "mailru", "mega", "memory", "netstorage",
+    "opendrive", "oracleobjectstorage", "pikpak", "pixeldrain", "premiumizeme",
+    "protondrive", "putio", "qingstor", "quatrix", "shade", "sharefile", "sia", "storj",
+    "sugarsync", "swift", "tardigrade", "ulozto", "union", "zoho",
 ];
 
 /// S3-family protocols: the structured form fields map onto the s3 backend
@@ -153,9 +162,10 @@ pub const GENERIC_PROTOCOLS: [&str; 53] = [
 /// extra backend options (issue #96). Must mirror the match arm in
 /// `params_for` and the `Advanced options (JSON)` `visible_when` list in
 /// `manifest.json`.
-pub const S3_FAMILY_PROTOCOLS: [&str; 17] = [
+pub const S3_FAMILY_PROTOCOLS: [&str; 22] = [
     "s3", "gcs", "oss", "cos", "obs", "qiniu", "r2", "wasabi", "spaces", "scaleway",
-    "idrive", "us3", "ecloud", "nos", "bos", "tos", "ks3",
+    "idrive", "us3", "ecloud", "nos", "bos", "tos", "ks3", "autonomys", "cellar",
+    "infomaniak", "neon", "relaix",
 ];
 
 /// Egress proxy protocol of a connection. Maps onto the rclone ftp/sftp
@@ -368,6 +378,14 @@ pub struct StoredConnection {
     pub share: String,
     /// NTLM domain / workgroup; optional (`external_config.domain`).
     pub domain: String,
+    /// NTLM workstation name sent in the AUTHENTICATE message, for servers
+    /// with per-account workstation restrictions (`external_config.
+    /// smb_workstation`, rclone v1.76 `workstation`).
+    pub smb_workstation: String,
+    /// SFTP multi-thread (multi-connection) uploads for large files
+    /// (`external_config.sftp_multithread_upload`, rclone v1.76
+    /// `multithread_upload`).
+    pub sftp_multithread_upload: bool,
     // --- gating / network ---
     pub read_only: bool,
     pub allow_delete: bool,
@@ -546,6 +564,12 @@ impl StoredConnection {
             tunnel,
             share: optional_string(external_config, "share"),
             domain: optional_string(external_config, "domain"),
+            smb_workstation: optional_string(external_config, "smb_workstation"),
+            sftp_multithread_upload: bool_field(
+                external_config,
+                "sftp_multithread_upload",
+                false,
+            ),
             // 只读门禁收敛：连接表单 read_only（插件特定配置项）∥ 宿主标准
             // read_only（ConnectionConfig 通用设置）。
             read_only: bool_field(external_config, "read_only", false)
@@ -779,6 +803,47 @@ pub struct PublicLinkRequest {
     pub path: String,
     #[serde(default)]
     pub expire_secs: Option<u64>,
+    /// Signed response-header overrides (rclone v1.76 s3 `backend/command
+    /// link`). Absent keeps the plain `operations/publiclink` presign.
+    #[serde(default)]
+    pub options: Option<PublicLinkOptions>,
+}
+
+/// Response-header overrides baked into a presigned S3 URL. Values become
+/// signed query parameters, so they cannot be changed after the fact.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicLinkOptions {
+    #[serde(default)]
+    pub content_disposition: Option<String>,
+    #[serde(default)]
+    pub content_type: Option<String>,
+    #[serde(default)]
+    pub cache_control: Option<String>,
+    #[serde(default)]
+    pub content_encoding: Option<String>,
+    #[serde(default)]
+    pub content_language: Option<String>,
+    /// RFC 1123 date string (`http.ParseTime` in rclone).
+    #[serde(default)]
+    pub expires: Option<String>,
+}
+
+impl PublicLinkOptions {
+    /// True when every field is absent or blank — callers then keep the
+    /// plain presign path.
+    pub fn is_empty(&self) -> bool {
+        [
+            &self.content_disposition,
+            &self.content_type,
+            &self.cache_control,
+            &self.content_encoding,
+            &self.content_language,
+            &self.expires,
+        ]
+        .iter()
+        .all(|value| value.as_deref().map(str::trim).unwrap_or("").is_empty())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -788,6 +853,46 @@ pub struct ReadRequest {
     pub path: String,
     #[serde(default)]
     pub max_bytes: Option<u64>,
+}
+
+/// `files/index`: write static directory listings (rclone v1.76
+/// `operations/index`). The defaults mirror rclone's own: one `index.html`
+/// per directory, full depth, modification times shown.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexRequest {
+    pub connection_id: String,
+    pub path: String,
+    /// Listing file name written into every directory (default `index.html`).
+    #[serde(default)]
+    pub index_name: Option<String>,
+    /// Link to `dir/NAME` instead of `dir/`.
+    #[serde(default)]
+    pub link_index: bool,
+    /// Omit modification times from the listings.
+    #[serde(default)]
+    pub no_mod_time: bool,
+    /// Only index this many directory levels (-1 / absent = no limit).
+    #[serde(default)]
+    pub max_depth: Option<i64>,
+}
+
+impl IndexRequest {
+    /// Validated listing file name (bare file name, no separators).
+    pub fn validated_index_name(&self) -> Result<String, String> {
+        let name = self
+            .index_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("index.html");
+        if name.contains('/') || name.contains('\\') || name.starts_with('.') {
+            return Err(format!(
+                "Invalid index file name '{name}': use a bare file name such as index.html"
+            ));
+        }
+        Ok(name.to_string())
+    }
 }
 
 /// `files/readRange`（大文件预览的分段读取）：读 `[offset, offset+length)`
@@ -1854,6 +1959,48 @@ mod tests {
     /// 夹具值统一运行时构造，赋值与断言引用同一函数，语义保持确定。
     fn fixture(value: &str) -> String {
         format!("fixture::{value}")
+    }
+
+    #[test]
+    fn index_request_defaults_and_name_validation() {
+        let request: IndexRequest =
+            serde_json::from_value(json!({ "connectionId": "c", "path": "/dir" })).unwrap();
+        assert_eq!(request.validated_index_name().unwrap(), "index.html");
+        assert_eq!(request.max_depth, None);
+        for bad in ["../evil.html", "sub/index.html", ".hidden", "a\\b"] {
+            let request: IndexRequest = serde_json::from_value(json!({
+                "connectionId": "c", "path": "/", "indexName": bad
+            }))
+            .unwrap();
+            assert!(
+                request.validated_index_name().is_err(),
+                "{bad} must be rejected"
+            );
+        }
+        let request: IndexRequest = serde_json::from_value(json!({
+            "connectionId": "c", "path": "/", "indexName": "listing.html"
+        }))
+        .unwrap();
+        assert_eq!(request.validated_index_name().unwrap(), "listing.html");
+    }
+
+    #[test]
+    fn public_link_options_empty_detection() {
+        let blank: PublicLinkOptions =
+            serde_json::from_value(json!({ "contentDisposition": "  ", "contentType": "" }))
+                .unwrap();
+        assert!(blank.is_empty());
+        let headers: PublicLinkOptions = serde_json::from_value(json!({
+            "contentDisposition": "attachment; filename=\"a.txt\"",
+            "expires": "Wed, 21 Oct 2026 07:28:00 GMT"
+        }))
+        .unwrap();
+        assert!(!headers.is_empty());
+        assert_eq!(
+            headers.content_disposition.as_deref(),
+            Some("attachment; filename=\"a.txt\"")
+        );
+        assert!(headers.expires.is_some());
     }
 
     #[test]
@@ -3079,14 +3226,14 @@ mod tests {
         // protocols (r2..ks3) mirror the s3-family gating exactly.
         let s3_vendors = [
             "r2", "wasabi", "spaces", "scaleway", "idrive", "us3", "ecloud", "nos", "bos",
-            "tos", "ks3",
+            "tos", "ks3", "autonomys", "cellar", "infomaniak", "neon", "relaix",
         ];
         let mut bucket_protocols = vec!["s3", "gcs", "obs", "oss", "cos", "qiniu"];
         bucket_protocols.extend_from_slice(&s3_vendors);
         let mut key_protocols = vec!["s3", "obs", "oss", "qiniu"];
         key_protocols.extend_from_slice(&[
             "r2", "wasabi", "spaces", "scaleway", "idrive", "us3", "ecloud", "nos", "bos",
-            "tos", "ks3",
+            "tos", "ks3", "autonomys", "cellar", "infomaniak", "neon", "relaix",
         ]);
         key_protocols.extend_from_slice(&[
             "azurefiles", "b2", "cloudinary", "imagekit", "internetarchive", "qingstor",
@@ -3099,8 +3246,8 @@ mod tests {
         endpoint_protocols.extend_from_slice(&[
             "webdav", "ftp", "sftp", "smb", "sftp-native",
             "koofr", "pcloud", "seafile",
-            "azurefiles", "filefabric", "hdfs", "http", "imagekit", "netstorage",
-            "oracleobjectstorage", "qingstor", "quatrix", "sia",
+            "azurefiles", "filefabric", "hdfs", "http", "imagekit", "kdrive",
+            "netstorage", "oracleobjectstorage", "qingstor", "quatrix", "sia",
         ]);
         let expects: &[(&str, &[&str])] = &[
             ("bucket", &bucket_protocols),
@@ -3127,6 +3274,7 @@ mod tests {
             ("display_charset", &["ftp"]),
             ("share", &["smb", "azurefiles"]),
             ("domain", &["smb"]),
+            ("smb_workstation", &["smb"]),
             // password deliberately excludes `sftp`: the rclone sftp backend
             // accepts password auth, but the plain-sftp form keeps key-only
             // semantics; password accounts belong to `sftp-native`.
@@ -3137,6 +3285,7 @@ mod tests {
                 "ulozto",
             ]),
             ("key", &["sftp", "sftp-native"]),
+            ("sftp_multithread_upload", &["sftp", "sftp-native"]),
             ("known_hosts_strategy", &["sftp", "sftp-native"]),
             // Issue #96: the S3 family also exposes the advanced-options
             // JSON (extra backend options like `acl`) and the skip-TLS
@@ -3154,8 +3303,8 @@ mod tests {
             ("access_token", &["dropbox", "gdrive", "onedrive", "yandex-disk", "box", "drime", "gofile"]),
             ("client_id", &[
                 "aliyun-drive", "dropbox", "gdrive", "google photos", "onedrive",
-                "box", "hidrive", "huaweidrive", "jottacloud", "mailru", "premiumizeme",
-                "putio", "sharefile", "zoho",
+                "box", "hidrive", "huaweidrive", "jottacloud", "kdrive", "mailru",
+                "premiumizeme", "putio", "sharefile", "zoho",
             ]),
             ("client_secret", &[
                 "aliyun-drive", "dropbox", "gdrive", "google photos", "onedrive",
@@ -3165,7 +3314,7 @@ mod tests {
             ("refresh_token", &["aliyun-drive", "dropbox", "gdrive", "onedrive"]),
             ("token", &[
                 "fichier", "filefabric", "filelu", "filen", "linkbox", "pixeldrain",
-                "quatrix", "shade", "storj", "tardigrade", "ulozto",
+                "quatrix", "shade", "storj", "tardigrade", "ulozto", "dosya", "kdrive",
             ]),
             ("drive_type", &["aliyun-drive"]),
             ("email", &["koofr"]),
@@ -3353,7 +3502,7 @@ mod tests {
                 "opendrive", "pikpak", "protondrive",
             ][..]),
             ("access_token", &["yandex-disk"][..]),
-            ("token", &["filelu", "linkbox", "quatrix", "shade"][..]),
+            ("token", &["filelu", "linkbox", "quatrix", "shade", "dosya"][..]),
         ] {
             let item = field_of(name);
             let visible: Vec<&str> = item["visible_when"]["one_of"]

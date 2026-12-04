@@ -72,7 +72,9 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use crate::policy::PathPolicy;
-use crate::model::{Capabilities, FileInfoDetail, FileEntry, MetadataPair};
+use crate::model::{
+    Capabilities, FileEntry, FileInfoDetail, MetadataPair, PublicLinkOptions,
+};
 
 use super::rc::{RcClient, RcError};
 
@@ -1453,6 +1455,105 @@ pub async fn public_link(
                 relative.trim_matches('/')
             )
         })
+}
+
+/// Signed response-header overrides for a presigned S3 link (rclone v1.76
+/// `backend/command link`). `operations/publiclink` has no opt bag, so this
+/// path is s3-only; the caller checks the backend type first.
+pub async fn public_link_with_options(
+    client: &RcClient,
+    fs: &str,
+    remote: &str,
+    root: &str,
+    lock_to_root: bool,
+    expire_secs: Option<u64>,
+    options: &PublicLinkOptions,
+) -> Result<String, String> {
+    let relative = gate_read(root, lock_to_root, remote)?;
+    let mut opt = serde_json::Map::new();
+    if let Some(expire_secs) = expire_secs {
+        opt.insert("expire".to_string(), json!(format!("{expire_secs}s")));
+    }
+    for (key, value) in [
+        ("response-content-disposition", &options.content_disposition),
+        ("response-content-type", &options.content_type),
+        ("response-cache-control", &options.cache_control),
+        ("response-content-encoding", &options.content_encoding),
+        ("response-content-language", &options.content_language),
+        ("response-expires", &options.expires),
+    ] {
+        if let Some(value) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            opt.insert(key.to_string(), json!(value));
+        }
+    }
+    let params = json!({
+        "command": "link",
+        "fs": fs,
+        "arg": [relative],
+        "opt": opt,
+    });
+    let response = client
+        .call("backend/command", &params)
+        .await
+        .map_err(|error| {
+            format!(
+                "Failed to sign link for '{}': {error}",
+                relative.trim_matches('/')
+            )
+        })?;
+    response
+        .get("result")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| {
+            format!(
+                "Failed to sign link for '{}': rc response carries no url",
+                relative.trim_matches('/')
+            )
+        })
+}
+
+/// `files/index` (rclone v1.76 `operations/index`): write static directory
+/// listings into the tree rooted at `remote`. Runs unbounded — indexing a
+/// deep tree walks and uploads one file per directory, well past the rc
+/// call timeout used for single stats.
+pub async fn index(
+    client: &RcClient,
+    fs: &str,
+    remote: &str,
+    root: &str,
+    lock_to_root: bool,
+    index_name: &str,
+    link_index: bool,
+    no_mod_time: bool,
+    max_depth: Option<i64>,
+) -> Result<(), String> {
+    let relative = gate_write(root, lock_to_root, remote)?;
+    let target = fs_with_path(fs, &relative);
+    let mut opt = serde_json::Map::new();
+    opt.insert(
+        "output".to_string(),
+        json!([format!("{index_name}=html")]),
+    );
+    if link_index {
+        opt.insert("linkIndex".to_string(), Value::Bool(true));
+    }
+    if no_mod_time {
+        opt.insert("noModTime".to_string(), Value::Bool(true));
+    }
+    if let Some(depth) = max_depth {
+        opt.insert("maxDepth".to_string(), json!(depth));
+    }
+    client
+        .call_unbounded("operations/index", &json!({ "fs": target, "opt": opt }))
+        .await
+        .map_err(|error| {
+            format!(
+                "Failed to write directory listings under '{}': {error}",
+                relative.trim_matches('/')
+            )
+        })?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

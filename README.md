@@ -28,15 +28,15 @@ zip 归档和 MCP 自动化共用一套体验——换存储，不换操作习�
 | 限制高风险操作 | 只读模式、删除保护、根路径锁定和连接级超时 |
 | 把重复工作自动化 | 13 个 MCP 工具复用连接、策略和权限边界，digest→cursor 翻页、两阶段删除 |
 
-## 支持的后端（85 种）
+## 支持的后端（92 种）
 
-由托管 rclone rcd 引擎驱动，一份连接表单通吃：32 个主流后端有专属表单，
-其余 53 个通用后端以通用字段加 JSON 选项接入（未知选项会被拒绝并列出有效名称）。
+由托管 rclone rcd 引擎驱动，一份连接表单通吃：37 个主流后端有专属表单，
+其余 55 个通用后端以通用字段加 JSON 选项接入（未知选项会被拒绝并列出有效名称）。
 
 | 类别 | 后端 |
 | --- | --- |
 | **本地与网络文件系统（8）** | 本地磁盘（fs）、SMB / CIFS、WebDAV、FTP、SFTP（OpenDAL）、SFTP 原生（russh，支持密码）、HTTP、HDFS |
-| **对象存储（31）** | AWS S3 / MinIO、Google Cloud Storage、Azure Blob、Azure Files、阿里云 OSS、腾讯云 COS、华为云 OBS、七牛云 Kodo、Cloudflare R2、Backblaze B2、Wasabi、DigitalOcean Spaces、Scaleway、IDrive e2、UCloud US3、移动云 EOS、网易数帆 NOS、百度智能云 BOS、火山引擎 TOS、金山云 KS3、Oracle 对象存储、QingStor、OpenStack Swift、Storj、Tardigrade、Sia、Internet Archive、Akamai NetStorage、ImageKit、Cloudinary、DOI |
+| **对象存储（36）** | AWS S3 / MinIO、Google Cloud Storage、Azure Blob、Azure Files、阿里云 OSS、腾讯云 COS、华为云 OBS、七牛云 Kodo、Cloudflare R2、Backblaze B2、Wasabi、DigitalOcean Spaces、Scaleway、IDrive e2、UCloud US3、移动云 EOS、网易数帆 NOS、百度智能云 BOS、火山引擎 TOS、金山云 KS3、Oracle 对象存储、QingStor、OpenStack Swift、Storj、Tardigrade、Sia、Internet Archive、Akamai NetStorage、ImageKit、Cloudinary、DOI、Autonomys Auto Drive、Clever Cloud Cellar、Infomaniak Swiss Backup、Neon Object Storage、RelAix.Storage |
 | **国际网盘（23）** | Google Drive、Google 相册（只读）、Dropbox、OneDrive、iCloud Drive、Box、pCloud、Mega、Proton Drive、Yandex Disk、Koofr、Seafile、Jottacloud、Mail.ru Cloud、HiDrive、Filen、Internxt、OpenDrive、SugarSync、Zoho WorkDrive、premiumize.me、Put.io、Drime |
 | **国内网盘（2）** | 阿里云盘（资源盘 / 共享盘 / 备份盘）、华为云盘 |
 | **文件传输与网盘中转（8）** | PikPak、Files.com、1Fichier、FileLu、Gofile、Linkbox、Pixeldrain、Uloz.to |
@@ -58,9 +58,9 @@ zip 归档和 MCP 自动化共用一套体验——换存储，不换操作习�
 
 ## 核心能力
 
-- 85 个后端选项一个引擎打尽（完整清单见上表）：本地文件系统、S3/MinIO、
+- 92 个后端选项一个引擎打尽（完整清单见上表）：本地文件系统、S3/MinIO、
   阿里云 OSS、腾讯云 COS、华为云 OBS、Cloudflare R2、WebDAV、FTP、SFTP、
-  SMB/CIFS 等 32 个主流后端有专属表单，其余 53 个通用 rclone 后端以
+  SMB/CIFS 等 37 个主流后端有专属表单，其余 55 个通用 rclone 后端以
   通用字段 + JSON 选项接入，未知选项会被拒绝并列出有效名称。
 - 统一浏览、读取、上传、下载、复制、移动、重命名和删除操作。
 - 大文件传输支持进度、取消、异步任务和二进制通道；传输历史可按连接查看与清理。

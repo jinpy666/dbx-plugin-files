@@ -86,8 +86,8 @@ stdio 模式没有宿主连接存储，OpenDAL 连接参数随调用内联传入
 | `secretId` / `secretKey` / `securityToken` | secret_id / secret_key / security_token（均为 secret） | cos；endpoint 使用腾讯云地域端点，如 `https://cos.ap-guangzhou.myqcloud.com` |
 | `username`（webdav/smb）/ `user`（ftp/sftp/sftp-native） | username / user | 按协议 |
 | `password` | password（secret） | webdav/ftp/smb/sftp-native |
-| `key` / `knownHostsStrategy` | key（secret）/ known_hosts_strategy | sftp/sftp-native |
-| `share` / `domain` | share / domain | smb |
+| `key` / `knownHostsStrategy` / `sftpMultithreadUpload` | key（secret）/ known_hosts_strategy / sftp_multithread_upload | sftp/sftp-native；多线程上传需服务端允许非顺序写入 |
+| `share` / `domain` / `smbWorkstation` | share / domain / smb_workstation | smb；workstation 供按账号限制工作站的域内服务器使用 |
 | `service` / `config` | service / config | opendal-custom |
 | `readOnly` / `allowDelete` / `lockToRoot` / `timeoutSecs` | read_only/allow_delete/lock_to_root/timeout_secs | 门禁与超时；只读连接写工具照常被拒 |
 | `id` / `name` | id / name | 可选；`id` 缺省用参数 hash 池化 id |

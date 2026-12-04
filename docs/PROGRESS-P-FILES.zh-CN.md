@@ -2889,3 +2889,58 @@ SSH 或 SOCKS5 层（本版可用），HTTP 层待后续版本。
 
 **验证**：`cargo test --locked` 643 passed；`python3 scripts/validate_repo.py`
 通过。
+
+## rclone v1.76.0 对标（新后端 / 文件协议能力 / index）（2026-12-04，0.1.99-beta.1）
+
+**引擎基线**：`v1.75.2-dbx.1` → `v1.76.0-dbx.1`。上游 v1.76.0 从 master 切出，
+而旧 `dbx` 分支基于 v1.75-stable tag，直接 merge 会产生 70+ 条 stable 分支
+cherry-pick 的假冲突；因此 fork 改为**以 v1.76.0 为基重建**，按序重放两个
+本地改动（`dbx-plugin-build.yml` + `bin/make_rc_docs.sh` CI no-op）和 sftp
+`chmod`/`stat` 补丁（`backend/command` + POSIX metadata）。`go build` 与
+`go test ./backend/sftp -run TestChmod` 通过；tag `v1.76.0-dbx.1` 经 fork
+CI 产出 5 架构 zip + SHA256SUMS。
+
+**新后端（2）**：`dosya`（API key → `api_key`，workspace/api_url 走高级 JSON）、
+`kdrive`（OAuth `client_id`/`token`/`endpoint`；PKCE 无 client_secret）。
+两者均为一级通用协议，`PROTOCOLS` 86→93、`GENERIC_PROTOCOLS` 53→55。
+
+**新 S3 厂商（5）**：`autonomys`/`cellar`/`infomaniak`/`neon`/`relaix` 作为
+S3 家族协议（`provider` 签名 + 必填 endpoint），`S3_FAMILY_PROTOCOLS` 17→22，
+manifest 七语标签与表单门禁同步。
+
+**provider 表**：`providers_v1.75.1.json` → `providers_v1.76.0.json`（71 后端）。
+生成规则修正：`Required` 但带默认值的选项（如 iclouddrive `service`、pixeldrain
+`api_url`）不再判为必须提供，避免 rclone 默认值被本地校验误杀。
+
+**文件协议能力**：
+- SFTP `multithread_upload`（v1.76 多连接并发分片上传）：表单开关 + MCP
+  `sftpMultithreadUpload`。
+- SMB `workstation`（NTLM 客户端工作站名）：表单字段 + MCP `smbWorkstation`。
+- S3 `backend/command link`：`files/publicLink` 新增 `options`
+  （`content-disposition`/`content-type`/`cache-control`/`encoding`/`language`/
+  `expires`），仅 s3 后端；无 options 时仍走 `operations/publiclink`。
+
+**SFTP POSIX 收尾**：chmod 对话框支持多选批量（逐条提交、失败汇总），
+目录权限回显与继承既有；FTP `SITE CHMOD` 评估结论不变——jlaffaye/ftp 无公开
+原始命令通道，需再 fork 一个 Go 模块，暂不做（错误信息保持可操作）。
+
+**rclone index**：`files/index` → rc `operations/index`（`output=[name=html]`）。
+右键目录「生成目录清单」，默写 `index.html`；索引走 unbounded rc 调用
+（逐目录遍历+上传），mock 与后端方法白名单同步。
+
+**真机实证（发布产物 v1.76.0-dbx.1 + 本地 MinIO）**：
+- `backend/command link`：`opt.response-content-disposition/type` + `expire`
+  的 rc 载荷返回签名 URL，curl 响应对应 `Content-Disposition: attachment;
+  filename="renamed.txt"`、`Content-Type: text/plain`（与插件
+  `public_link_with_options` 逐字段同形）。
+- `operations/index`：`{"fs":"m:bucket","opt":{"output":["index.html=html"],
+  "linkIndex":true}}` 在桶内及本地目录均写出 `index.html`。
+- 发布二进制的 `rclone config providers` 与内嵌
+  `providers_v1.76.0.json` 逐项一致（71 后端）。
+
+**验证**：
+- `cargo test --locked`：645 passed（含新增 index/link 选项单测）。
+- `node scripts/connection-forms/verify.mjs files`：PASS（92 协议 ×2 = 187 组合，
+  七语标签/描述/占位符/选项断言）。
+- `pnpm typecheck` / `pnpm test`（786 passed）/ `pnpm build`：通过。
+- `python3 scripts/validate_repo.py`：PASS（87 dispatch arms == 白名单）。
