@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from "vue";
 import { FileViewer, type FileViewerOptions } from "@file-viewer/vue3";
 import { filesStudioRenderers } from "../lib/filesStudioRenderers";
+import { extensionFor, extensionForMime } from "../lib/previewResolver";
 import "@file-viewer/vue3/dist/file-viewer3.css";
 
 export type FileViewerPreviewSource = Blob | File | string;
@@ -86,6 +87,31 @@ const viewerOptions = computed<FileViewerOptions>(() => ({
   preset: filesStudioRenderers,
 }));
 
+function urlPathName(value: string): string {
+  try {
+    return new URL(value).pathname;
+  } catch {
+    return value.split(/[?#]/)[0] ?? "";
+  }
+}
+
+// @file-viewer/core 的 source.type / resolveFileViewerRemoteSourcePlan 语义是「文件扩展名」
+// （如 pdf/docx/xlsx），而非 MIME；传 MIME 会被规范化为 `.application/pdf` 而判为不支持。
+const viewerType = computed(() => {
+  const fromPropName = props.fileName ? extensionFor(props.fileName) : "";
+  if (fromPropName) return fromPropName;
+  const sourceName =
+    typeof props.source === "string"
+      ? urlPathName(props.source)
+      : props.source instanceof File
+        ? props.source.name
+        : "";
+  const fromSourceName = sourceName ? extensionFor(sourceName) : "";
+  if (fromSourceName) return fromSourceName;
+  const mime = props.mime || (typeof props.source !== "string" ? props.source.type : "");
+  return extensionForMime(mime) || undefined;
+});
+
 const viewerSize = computed(() => {
   if (props.height === undefined) return undefined;
   return typeof props.height === "number" ? `${props.height}px` : props.height;
@@ -102,7 +128,7 @@ function emitError(error: unknown) {
     :url="url || undefined"
     :name="fileName"
     :filename="fileName"
-    :type="mime"
+    :type="viewerType"
     :size="file?.size"
     :options="viewerOptions"
     :class="props.class"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolvePreview } from "./previewResolver";
+import { extensionFor, extensionForMime, resolvePreview } from "./previewResolver";
 
 describe("resolvePreview", () => {
   it("resolves images to the native image element", () => {
@@ -285,5 +285,19 @@ describe("resolvePreview", () => {
         editorStrategy: null,
       });
     }
+  });
+
+  it("maps known MIMEs to canonical extensions and rejects unknown MIMEs", () => {
+    expect(extensionFor("/docs/Report.PDF")).toBe("pdf");
+    expect(extensionFor("/backups/archive.tar.GZ")).toBe("tar.gz");
+    expect(extensionFor("/tmp/.env")).toBe("");
+    expect(extensionForMime("application/pdf")).toBe("pdf");
+    expect(extensionForMime("text/csv; charset=utf-8")).toBe("csv");
+    expect(extensionForMime("text/plain")).toBe("txt");
+    expect(extensionForMime("application/vnd.ms-excel")).toBe("xls");
+    expect(extensionForMime("application/vnd.openxmlformats-officedocument.wordprocessingml.document")).toBe("docx");
+    expect(extensionForMime("application/rtf")).toBe("rtf");
+    expect(extensionForMime("application/x-unknown")).toBe("");
+    expect(extensionForMime("")).toBe("");
   });
 });

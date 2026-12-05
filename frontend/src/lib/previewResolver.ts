@@ -297,7 +297,27 @@ const KNOWN_PREVIEWS: Record<string, KnownPreview> = {
   ...Object.fromEntries(Object.entries(MEDIA_MIMES).map(([extension, mime]) => [extension, { kind: "media", mime, strategy: "file-viewer" as const }])),
 };
 
-function extensionFor(path: string): string {
+const CANONICAL_MIME_EXTENSIONS: Record<string, string> = {
+  "application/gzip": "gz",
+  "application/msword": "doc",
+  "application/pdf": "pdf",
+  "application/rtf": "rtf",
+  "application/vnd.ms-excel": "xls",
+  "application/vnd.ms-powerpoint": "ppt",
+  "application/xml": "xml",
+  "audio/midi": "mid",
+  "audio/ogg": "ogg",
+  "image/jpeg": "jpg",
+  "image/tiff": "tiff",
+  "text/html": "html",
+  "text/javascript": "js",
+  "text/markdown": "md",
+  "text/plain": "txt",
+  "text/rtf": "rtf",
+  "text/yaml": "yaml",
+};
+
+export function extensionFor(path: string): string {
   const basename = path.split(/[\\/]/).pop() ?? "";
   const lower = basename.toLowerCase();
   for (const compound of ["tar.gz"]) {
@@ -307,6 +327,20 @@ function extensionFor(path: string): string {
   // A leading dot denotes a dotfile, not an extension (for example .env).
   if (dot <= 0 || dot === lower.length - 1) return "";
   return lower.slice(dot + 1);
+}
+
+/** 根据已知 MIME 反查规范扩展名（用于无后缀文件交给 @file-viewer 时提供扩展名型 type）。 */
+export function extensionForMime(mime: string): string {
+  const clean = (mime || "").split(";")[0].trim().toLowerCase();
+  if (!clean) return "";
+  if (CANONICAL_MIME_EXTENSIONS[clean]) return CANONICAL_MIME_EXTENSIONS[clean];
+  for (const [ext, info] of Object.entries(KNOWN_PREVIEWS)) {
+    if (info.mime === clean) return ext;
+  }
+  for (const [ext, knownMime] of Object.entries(ARCHIVE_MIMES)) {
+    if (knownMime === clean) return ext;
+  }
+  return "";
 }
 
 function unknownPreview(extension: string): PreviewResolution {

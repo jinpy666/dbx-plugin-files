@@ -50,7 +50,7 @@ describe("FileViewerPreview", () => {
     expect(viewerProps.current?.url).toMatch(/^blob:/);
     expect(viewerProps.current?.name).toBe("notes.txt");
     expect(viewerProps.current?.filename).toBe("notes.txt");
-    expect(viewerProps.current?.type).toBe("text/custom");
+    expect(viewerProps.current?.type).toBe("txt");
     expect(viewerProps.current?.size).toBe(blob.size);
     expect(viewerProps.current?.options).toEqual({
       toolbar: false,
@@ -95,10 +95,29 @@ describe("FileViewerPreview", () => {
     const url = "https://example.test/report.pdf";
     const mounted = mountPreview(url, { fileName: "report.pdf", mime: "application/pdf" });
 
-    expect(viewerProps.current).toMatchObject({ url, name: "report.pdf", filename: "report.pdf", type: "application/pdf" });
+    expect(viewerProps.current).toMatchObject({ url, name: "report.pdf", filename: "report.pdf", type: "pdf" });
     mounted.unmount();
     expect(revoke).not.toHaveBeenCalled();
     wrapper = undefined;
+  });
+
+  it("passes normalized file extensions rather than raw MIME strings to FileViewer type", () => {
+    mountPreview(new Blob(["%PDF"], { type: "application/pdf" }), { fileName: "invoice" });
+    expect(viewerProps.current?.type).toBe("pdf");
+    expect((viewerProps.current?.file as File).type).toBe("application/pdf");
+
+    mountPreview("https://example.test/download?id=42", { mime: "application/pdf" });
+    expect(viewerProps.current?.type).toBe("pdf");
+
+    mountPreview("https://example.test/files/Deck.PPTX?token=abc#slide=2");
+    expect(viewerProps.current?.type).toBe("pptx");
+
+    mountPreview("https://example.test", { mime: "application/x-unknown-binary" });
+    expect(viewerProps.current?.type).toBeUndefined();
+
+    mountPreview(new Blob(["data"]), { fileName: "mystery", mime: "application/x-custom" });
+    expect(viewerProps.current?.type).toBeUndefined();
+    expect((viewerProps.current?.file as File).type).toBe("application/x-custom");
   });
 
   it("revokes an internally created URL when source changes and on unmount", async () => {
