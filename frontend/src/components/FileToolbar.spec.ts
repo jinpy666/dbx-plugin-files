@@ -31,6 +31,8 @@ function mountToolbar(overrides: Partial<ToolbarProps> = {}) {
       canOpenInHost: false,
       bwlimit: null,
       starred: false,
+      viewMode: "list",
+      iconSize: 56,
       t,
       ...overrides,
     },
@@ -108,6 +110,39 @@ describe("FileToolbar bwlimit quick control (令牌桶常驻切换入口)", () =
     document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await wrapper.vm.$nextTick();
     expect(wrapper.find(".wb-bwlimit-menu").exists()).toBe(false);
+    wrapper.unmount();
+  });
+});
+
+describe("FileToolbar view options (issue #109)", () => {
+  it("opens the view menu and emits the chosen mode", async () => {
+    const wrapper = mountToolbar({ viewMode: "list" });
+    await wrapper.find(".wb-view-toggle").trigger("click");
+    expect(wrapper.find(".wb-view-menu").exists()).toBe(true);
+    await wrapper.find('[data-test="view-mode-grid"]').trigger("click");
+    expect(wrapper.emitted("set-view-mode")?.at(-1)).toEqual(["grid"]);
+    await wrapper.find('[data-test="view-mode-list"]').trigger("click");
+    expect(wrapper.emitted("set-view-mode")?.at(-1)).toEqual(["list"]);
+    wrapper.unmount();
+  });
+
+  it("offers the tile size slider in grid mode and emits the new size", async () => {
+    const wrapper = mountToolbar({ viewMode: "grid", iconSize: 64 });
+    await wrapper.find(".wb-view-toggle").trigger("click");
+    const slider = wrapper.find(".wb-view-size-input");
+    expect((slider.element as HTMLInputElement).value).toBe("64");
+    await slider.setValue("80");
+    expect(wrapper.emitted("set-icon-size")?.at(-1)).toEqual([80]);
+    wrapper.unmount();
+  });
+
+  it("closes the view menu when clicking outside", async () => {
+    const wrapper = mountToolbar();
+    await wrapper.find(".wb-view-toggle").trigger("click");
+    expect(wrapper.find(".wb-view-menu").exists()).toBe(true);
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".wb-view-menu").exists()).toBe(false);
     wrapper.unmount();
   });
 });

@@ -12,6 +12,7 @@ import {
   onColumnPrefsChange,
   updateColumnPrefs,
   type ColumnPrefs,
+  type ViewMode,
 } from "../lib/prefs";
 
 const props = defineProps<{
@@ -34,6 +35,9 @@ const props = defineProps<{
   /** issue #81：当前连接为桶命名空间形态（根目录=桶列表）——空态时解释
    *  「桶列表为空」最常见的原因（S3 兼容网关按 endpoint 区域返回桶）。 */
   bucketRoot?: boolean;
+  /** issue #109：视图模式（列表/大图标平铺）与平铺图标尺寸。 */
+  viewMode?: ViewMode;
+  iconSize?: number;
   t: (key: string, values?: Record<string, string | number>) => string;
 }>();
 
@@ -65,6 +69,8 @@ const viewport = ref<HTMLElement>();
 // 视口高度必须是响应式状态：clientHeight 是普通 DOM 属性，窗口变化不会让
 // visibleCount 自行失效；ResizeObserver 回调里同步写这里驱动重算。
 const viewportH = ref(0);
+// 平铺视图按容器宽度算列数：宽度同样是响应式状态（ResizeObserver 同步写）。
+const viewportW = ref(0);
 let resizeObserver: ResizeObserver | undefined;
 
 // viewport 可能随条件渲染晚于 onMounted 出现：模板 ref 变化时重新挂观察器。
@@ -73,6 +79,7 @@ watch(viewport, (el, previous) => {
   if (el) {
     resizeObserver?.observe(el);
     viewportH.value = el.clientHeight;
+    viewportW.value = el.clientWidth;
   }
 });
 
@@ -80,15 +87,65 @@ function onScroll() {
   if (viewport.value) scrollTop.value = viewport.value.scrollTop;
 }
 
-const totalHeight = computed(() => Math.max(props.entries.length, props.loading ? SKELETON_ROWS : 0) * ROW_HEIGHT);
+// ---- 平铺视图几何（issue #109）--------------------------------------------
+// tile 高度 = 图标 + 两行文件名/大小；宽度按图标尺寸增长但保底 72px，
+// 保证双栏窄视口下仍能放下文件名。列数随容器宽度变化，虚拟化仍按行切片。
+const isGrid = computed(() => props.viewMode === "grid");
+const tileWidth = computed(() => Math.max(72, (props.iconSize ?? 56) + 48));
+const tileHeight = computed(() => (props.iconSize ?? 56) + 56);
+const gridColumns = computed(() => Math.max(1, Math.floor(Math.max(0, (viewportW.value || 480) - 20) / tileWidth.value)));
+const gridRowCount = computed(() => Math.ceil(props.entries.length / gridColumns.value));
+const totalHeight = computed(() =>
+  isGrid.value
+    ? Math.max(gridRowCount.value, props.loading ? 2 : 0) * tileHeight.value
+    : Math.max(props.entries.length, props.loading ? SKELETON_ROWS : 0) * ROW_HEIGHT,
+);
 const firstIndex = computed(() => Math.max(0, Math.floor(scrollTop.value / ROW_HEIGHT) - OVERSCAN));
 const visibleCount = computed(() => Math.ceil((viewportH.value || 480) / ROW_HEIGHT) + OVERSCAN * 2);
 const visibleEntries = computed(() => props.entries.slice(firstIndex.value, firstIndex.value + visibleCount.value));
+
+const GRID_OVERSCAN_ROWS = 2;
+const firstGridRow = computed(() => Math.max(0, Math.floor(scrollTop.value / tileHeight.value) - 1));
+const visibleGridRows = computed(() => Math.ceil((viewportH.value || 480) / tileHeight.value) + GRID_OVERSCAN_ROWS * 2);
+const visibleGridStart = computed(() => firstGridRow.value * gridColumns.value);
+const visibleGridEntries = computed(() =>
+  props.entries.slice(visibleGridStart.value, visibleGridStart.value + visibleGridRows.value * gridColumns.value),
+);
+
+/** 平铺 tile 的绝对定位：row/col 由全局下标换算，虚拟化窗口外不渲染。 */
+function tileStyle(index: number) {
+  const row = Math.floor(index / gridColumns.value);
+  const col = index % gridColumns.value;
+  return {
+    top: `${row * tileHeight.value}px`,
+    left: `${col * tileWidth.value}px`,
+    width: `${tileWidth.value}px`,
+    height: `${tileHeight.value}px`,
+  };
+}
+
+/** 平铺视图下标 → 滚动位置（按行滚动，避免只露出 tile 底部）。 */
+function scrollGridIndexIntoView(index: number) {
+  if (!viewport.value) return;
+  const row = Math.floor(index / gridColumns.value);
+  viewport.value.scrollTop = scrollRowIntoView(viewport.value, row, tileHeight.value);
+}
 
 watch(
   () => props.entries,
   () => {
     if (props.streaming) return;
+    scrollTop.value = 0;
+    nav.value = { index: -1, anchor: -1 };
+    if (viewport.value) viewport.value.scrollTop = 0;
+  },
+);
+
+// 视图切换回到顶部：列表/平铺的滚动单位不同，沿用旧 scrollTop 会落在
+// 完全不相干的位置（用户切换后找不到原有条目）。
+watch(
+  () => [props.viewMode, props.iconSize],
+  () => {
     scrollTop.value = 0;
     nav.value = { index: -1, anchor: -1 };
     if (viewport.value) viewport.value.scrollTop = 0;
@@ -144,6 +201,32 @@ function onListKeydown(event: KeyboardEvent) {
     const rect = viewport.value?.getBoundingClientRect();
     openColumnMenuAt(rect ? rect.right - 210 : 200, rect ? rect.top + 40 : 80);
     return;
+  }
+  // 平铺视图：←→ 线性移动、↑↓ 按列数跳行（网格语义）；Home/End 仍到首尾。
+  // Shift 扩选复用线性下标区间，跨行拖动与列表的连续选择语义一致。
+  if (isGrid.value) {
+    const columns = gridColumns.value;
+    const deltas: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns };
+    const delta = deltas[event.key];
+    let next: number | null = null;
+    if (delta !== undefined) {
+      const current = activeIndex() >= 0 ? activeIndex() : nav.value.index;
+      next = current < 0 ? 0 : Math.max(0, Math.min(props.entries.length - 1, current + delta));
+    } else if (event.key === "Home") {
+      next = 0;
+    } else if (event.key === "End") {
+      next = props.entries.length - 1;
+    }
+    if (next !== null) {
+      event.preventDefault();
+      const anchor = event.shiftKey ? (nav.value.anchor >= 0 ? nav.value.anchor : next) : next;
+      nav.value = { index: next, anchor };
+      const [start, end] = event.shiftKey ? [Math.min(anchor, next), Math.max(anchor, next)] : [next, next];
+      emit("update:selection", props.entries.slice(start, end + 1).map((entry) => entryKey(entry)));
+      emit("update:activePath", props.entries[next].path);
+      scrollGridIndexIntoView(next);
+      return;
+    }
   }
   const navKeys: Record<string, "up" | "down" | "home" | "end"> = { ArrowUp: "up", ArrowDown: "down", Home: "home", End: "end" };
   const direction = navKeys[event.key];
@@ -244,7 +327,7 @@ function marqueeRowIndex(clientY: number): number {
 
 function onMarqueeStart(event: PointerEvent) {
   if (event.button !== 0 || props.loading || props.failed || !props.entries.length) return;
-  if ((event.target as HTMLElement | null)?.closest(".wb-file-row, input, button, a")) return;
+  if ((event.target as HTMLElement | null)?.closest(".wb-file-row, .wb-file-tile, input, button, a")) return;
   marquee.value = { startX: event.clientX, startY: event.clientY, active: false, rect: null };
   try {
     viewport.value?.setPointerCapture?.(event.pointerId);
@@ -271,18 +354,61 @@ function onMarqueeMove(event: PointerEvent) {
     w: Math.abs(dx),
     h: Math.abs(dy),
   };
-  applyMarqueeSelection(state.startY, event.clientY, event.metaKey || event.ctrlKey);
+  applyMarqueeSelection(state.startX, state.startY, event.clientX, event.clientY, event.metaKey || event.ctrlKey);
 }
 
-function applyMarqueeSelection(startClientY: number, endClientY: number, additive: boolean) {
-  const first = marqueeRowIndex(startClientY);
-  const last = marqueeRowIndex(endClientY);
-  const [from, to] = first <= last ? [first, last] : [last, first];
-  const range = props.entries.slice(from, to + 1).map((candidate) => entryKey(candidate));
-  if (!additive) {
-    emit("update:selection", range);
-    emit("update:activePath", props.entries[to].path);
-    return;
+/** clientX/Y → 平铺视图的 (row, col, 全局下标)；越界钳到网格内。 */
+function marqueeGridIndex(clientX: number, clientY: number): number {
+  const bounds = viewport.value?.getBoundingClientRect();
+  const contentX = clientX - (bounds?.left ?? 0);
+  const contentY = clientY - (bounds?.top ?? 0) + (viewport.value?.scrollTop ?? 0);
+  const columns = gridColumns.value;
+  const rows = Math.max(1, gridRowCount.value);
+  const col = Math.max(0, Math.min(columns - 1, Math.floor(contentX / tileWidth.value)));
+  const row = Math.max(0, Math.min(rows - 1, Math.floor(contentY / tileHeight.value)));
+  return Math.min(props.entries.length - 1, row * columns + col);
+}
+
+function applyMarqueeSelection(startClientX: number, startClientY: number, endClientX: number, endClientY: number, additive: boolean) {
+  let range: string[];
+  if (isGrid.value) {
+    // 平铺视图按矩形覆盖：起止 cell 的 row/col 区间内所有真实条目。
+    const bounds = viewport.value?.getBoundingClientRect();
+    const columns = gridColumns.value;
+    const startY = startClientY - (bounds?.top ?? 0) + (viewport.value?.scrollTop ?? 0);
+    const endY = endClientY - (bounds?.top ?? 0) + (viewport.value?.scrollTop ?? 0);
+    const startX = startClientX - (bounds?.left ?? 0);
+    const endX = endClientX - (bounds?.left ?? 0);
+    const rowA = Math.floor(startY / tileHeight.value);
+    const rowB = Math.floor(endY / tileHeight.value);
+    const colA = Math.floor(startX / tileWidth.value);
+    const colB = Math.floor(endX / tileWidth.value);
+    const [rowFrom, rowTo] = rowA <= rowB ? [rowA, rowB] : [rowB, rowA];
+    const [colFrom, colTo] = colA <= colB ? [colA, colB] : [colB, colA];
+    const picked: number[] = [];
+    for (let row = Math.max(0, rowFrom); row <= rowTo; row += 1) {
+      for (let col = Math.max(0, colFrom); col <= Math.min(columns - 1, colTo); col += 1) {
+        const index = row * columns + col;
+        if (index < props.entries.length) picked.push(index);
+      }
+    }
+    range = picked.map((index) => entryKey(props.entries[index]));
+    if (!additive) {
+      emit("update:selection", range);
+      const last = picked.at(-1);
+      if (last !== undefined) emit("update:activePath", props.entries[last].path);
+      return;
+    }
+  } else {
+    const first = marqueeRowIndex(startClientY);
+    const last = marqueeRowIndex(endClientY);
+    const [from, to] = first <= last ? [first, last] : [last, first];
+    range = props.entries.slice(from, to + 1).map((candidate) => entryKey(candidate));
+    if (!additive) {
+      emit("update:selection", range);
+      emit("update:activePath", props.entries[to].path);
+      return;
+    }
   }
   // Ctrl/Cmd：范围并入既有选中（既有部分不因重叠被移除）。
   const kept = props.selection.filter((key) => !range.includes(key));
@@ -304,8 +430,8 @@ function endMarquee(event: PointerEvent, apply: boolean) {
     if (apply && props.selection.length) emit("update:selection", []);
     return;
   }
-  // 键盘扩选锚点跟随释放行，保证随后 Shift+方向键从该行起算。
-  const index = marqueeRowIndex(event.clientY);
+  // 键盘扩选锚点跟随释放行/tile，保证随后 Shift+方向键从该处起算。
+  const index = isGrid.value ? marqueeGridIndex(event.clientX, event.clientY) : marqueeRowIndex(event.clientY);
   nav.value = { index, anchor: index };
 }
 
@@ -579,46 +705,91 @@ function onResizeEnd() {
       <button type="button" class="wb-toolbar-button" @click="emit('retry')">{{ t("retry") }}</button>
     </div>
     <div v-else class="wb-file-spacer" :style="{ height: `${totalHeight}px` }">
-      <div
-        v-for="(entry, localIndex) in visibleEntries"
-        v-show="!loading"
-        :key="entryKey(entry)"
-        class="wb-file-row"
-        role="option"
-        :aria-selected="selectedSet.has(entryKey(entry))"
-        :class="{ 'is-selected': selectedSet.has(entryKey(entry)), 'is-active': entry.path === activePath }"
-        :style="rowStyle(firstIndex + localIndex)"
-        draggable="true"
-        @click="onClickRow(entry, $event)"
-        @dblclick="emit('open', entry)"
-        @contextmenu.prevent.stop="onContextRow(entry, $event)"
-        @dragstart="onDragStart(entry, $event)"
-      >
-        <label class="wb-file-check" @click.stop>
-          <input
-            type="checkbox"
-            :checked="selectedSet.has(entryKey(entry))"
-            :aria-label="t('selectEntry', { name: entry.displayName ?? entry.name })"
-            @change="toggleSelection(entry, { meta: true, shift: false })"
-          />
-        </label>
-        <span class="wb-file-name" :style="cellStyle('name')">
-          <Database v-if="entry.bucket" class="wb-icon-dir" v-tip="t('bucketEntry')" />
-          <Folder v-else-if="entry.kind === 'directory'" class="wb-icon-dir" />
-          <component :is="fileIcon(entry.name)" v-else aria-hidden="true" :class="fileIconClass(entry.name)" />
-          <span v-tip="entry.path">{{ entry.displayName ?? entry.name }}</span>
-        </span>
-        <span v-if="!isColumnHidden('size')" class="wb-numeric" :style="cellStyle('size')">{{ entry.kind === "directory" ? "" : formatBytes(entry.size) }}</span>
-        <span v-if="!isColumnHidden('modified')" class="wb-muted" :style="{ ...cellStyle('modified'), fontSize: '11px', whiteSpace: 'nowrap', overflow: 'hidden' }">{{ formatTime(entry.modifiedAt) }}</span>
-      </div>
-      <!-- 加载骨架屏（A-FILES ④d）：与行同高的 shimmer 占位 -->
-      <template v-if="loading">
-        <div v-for="row in SKELETON_ROWS" :key="`skeleton-${row}`" class="wb-file-row" :style="rowStyle(row - 1)">
-          <span class="wb-skeleton wb-skeleton-check" />
-          <span class="wb-skeleton wb-skeleton-name" :style="{ width: `${30 + ((row * 17) % 40)}%` }" />
-          <span class="wb-skeleton wb-skeleton-cell" />
-          <span class="wb-skeleton wb-skeleton-cell" />
+      <template v-if="viewMode !== 'grid'">
+        <div
+          v-for="(entry, localIndex) in visibleEntries"
+          v-show="!loading"
+          :key="entryKey(entry)"
+          class="wb-file-row"
+          role="option"
+          :aria-selected="selectedSet.has(entryKey(entry))"
+          :class="{ 'is-selected': selectedSet.has(entryKey(entry)), 'is-active': entry.path === activePath }"
+          :style="rowStyle(firstIndex + localIndex)"
+          draggable="true"
+          @click="onClickRow(entry, $event)"
+          @dblclick="emit('open', entry)"
+          @contextmenu.prevent.stop="onContextRow(entry, $event)"
+          @dragstart="onDragStart(entry, $event)"
+        >
+          <label class="wb-file-check" @click.stop>
+            <input
+              type="checkbox"
+              :checked="selectedSet.has(entryKey(entry))"
+              :aria-label="t('selectEntry', { name: entry.displayName ?? entry.name })"
+              @change="toggleSelection(entry, { meta: true, shift: false })"
+            />
+          </label>
+          <span class="wb-file-name" :style="cellStyle('name')">
+            <Database v-if="entry.bucket" class="wb-icon-dir" v-tip="t('bucketEntry')" />
+            <Folder v-else-if="entry.kind === 'directory'" class="wb-icon-dir" />
+            <component :is="fileIcon(entry.name)" v-else aria-hidden="true" :class="fileIconClass(entry.name)" />
+            <span v-tip="entry.path">{{ entry.displayName ?? entry.name }}</span>
+          </span>
+          <span v-if="!isColumnHidden('size')" class="wb-numeric" :style="cellStyle('size')">{{ entry.kind === "directory" ? "" : formatBytes(entry.size) }}</span>
+          <span v-if="!isColumnHidden('modified')" class="wb-muted" :style="{ ...cellStyle('modified'), fontSize: '11px', whiteSpace: 'nowrap', overflow: 'hidden' }">{{ formatTime(entry.modifiedAt) }}</span>
         </div>
+      </template>
+      <!-- issue #109：大图标平铺视图。虚拟化按行切片，tile 绝对定位；选中/
+           拖拽/右键/双击复用列表的行语义（kind+path 身份 key 不变）。 -->
+      <template v-else>
+        <div
+          v-for="(entry, localIndex) in visibleGridEntries"
+          v-show="!loading"
+          :key="entryKey(entry)"
+          class="wb-file-tile"
+          role="option"
+          :aria-selected="selectedSet.has(entryKey(entry))"
+          :class="{ 'is-selected': selectedSet.has(entryKey(entry)), 'is-active': entry.path === activePath }"
+          :style="tileStyle(visibleGridStart + localIndex)"
+          draggable="true"
+          @click="onClickRow(entry, $event)"
+          @dblclick="emit('open', entry)"
+          @contextmenu.prevent.stop="onContextRow(entry, $event)"
+          @dragstart="onDragStart(entry, $event)"
+        >
+          <label class="wb-tile-check" @click.stop>
+            <input
+              type="checkbox"
+              :checked="selectedSet.has(entryKey(entry))"
+              :aria-label="t('selectEntry', { name: entry.displayName ?? entry.name })"
+              @change="toggleSelection(entry, { meta: true, shift: false })"
+            />
+          </label>
+          <span class="wb-tile-icon" :style="{ width: `${iconSize ?? 56}px`, height: `${iconSize ?? 56}px` }">
+            <Database v-if="entry.bucket" class="wb-icon-dir" v-tip="t('bucketEntry')" />
+            <Folder v-else-if="entry.kind === 'directory'" class="wb-icon-dir" />
+            <component :is="fileIcon(entry.name)" v-else aria-hidden="true" :class="fileIconClass(entry.name)" />
+          </span>
+          <span class="wb-tile-name" v-tip="entry.path">{{ entry.displayName ?? entry.name }}</span>
+          <span class="wb-tile-meta">{{ entry.kind === "directory" ? t("detailKindDir") : formatBytes(entry.size) }}</span>
+        </div>
+      </template>
+      <!-- 加载骨架屏（A-FILES ④d）：与行/tile 同构的 shimmer 占位 -->
+      <template v-if="loading">
+        <template v-if="viewMode !== 'grid'">
+          <div v-for="row in SKELETON_ROWS" :key="`skeleton-${row}`" class="wb-file-row" :style="rowStyle(row - 1)">
+            <span class="wb-skeleton wb-skeleton-check" />
+            <span class="wb-skeleton wb-skeleton-name" :style="{ width: `${30 + ((row * 17) % 40)}%` }" />
+            <span class="wb-skeleton wb-skeleton-cell" />
+            <span class="wb-skeleton wb-skeleton-cell" />
+          </div>
+        </template>
+        <template v-else>
+          <div v-for="tile in 8" :key="`grid-skeleton-${tile}`" class="wb-file-tile wb-file-tile-skeleton" :style="tileStyle(tile - 1)">
+            <span class="wb-skeleton wb-skeleton-tile-icon" />
+            <span class="wb-skeleton wb-skeleton-tile-name" />
+          </div>
+        </template>
       </template>
       <!-- R3-P2-6：区分「过滤无匹配」与「目录确认为空」两态，避免误导。
            对标 rclone-dashboard empty-state：虚线安静卡片 + 图标。 -->

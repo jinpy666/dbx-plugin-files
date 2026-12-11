@@ -24,6 +24,20 @@ function mountTable() {
   });
 }
 
+function mountGrid(list: FileEntry[] = entries, iconSize = 64) {
+  return mount(FileTable, {
+    props: {
+      entries: list,
+      selection: [],
+      activePath: "",
+      sort: { column: "name", direction: "asc" },
+      viewMode: "grid",
+      iconSize,
+      t: (key: string) => key,
+    },
+  });
+}
+
 function pressKeydown(wrapper: ReturnType<typeof mountTable>, key: string) {
   // 直接对滚动容器派发 keydown（与真实焦点位置一致）；不 await 渲染，
   // 复现「同 tick 内连续按键、props 尚未回写」的时序。
@@ -818,6 +832,59 @@ describe("FileTable 空白区框选（#91 候选增强）", () => {
     await nextTick();
     expect(wrapper.emitted("update:selection")).toBeUndefined();
     wrapper.unmount();
+  });
+});
+
+describe("FileTable grid view (issue #109)", () => {
+  it("renders tiles instead of rows and applies the requested icon size", () => {
+    const wrapper = mountGrid();
+    expect(wrapper.findAll(".wb-file-row")).toHaveLength(0);
+    const tiles = wrapper.findAll(".wb-file-tile");
+    expect(tiles).toHaveLength(entries.length);
+    expect(tiles[0].find(".wb-tile-icon").attributes("style")).toContain("64px");
+    wrapper.unmount();
+  });
+
+  it("keeps large grids virtualized (only visible tiles are rendered)", () => {
+    const many: FileEntry[] = Array.from({ length: 500 }, (_, index) => ({
+      name: `file-${index}.txt`,
+      path: `/file-${index}.txt`,
+      kind: "file",
+      size: index,
+    }));
+    const wrapper = mountGrid(many);
+    const rendered = wrapper.findAll(".wb-file-tile").length;
+    expect(rendered).toBeGreaterThan(0);
+    expect(rendered).toBeLessThan(many.length);
+    wrapper.unmount();
+  });
+
+  it("selects, opens and shows the context menu from a tile", async () => {
+    const wrapper = mountGrid();
+    const tile = wrapper.findAll(".wb-file-tile")[1];
+    await tile.trigger("click");
+    expect(wrapper.emitted("update:selection")?.at(-1)).toEqual([["file:/b.txt"]]);
+    await tile.trigger("dblclick");
+    expect((wrapper.emitted("open")?.at(-1)?.[0] as FileEntry).path).toBe("/b.txt");
+    await tile.trigger("contextmenu", { clientX: 12, clientY: 34 });
+    const menu = wrapper.emitted("contextmenu")?.at(-1)?.[0] as { entry: FileEntry; x: number; y: number };
+    expect(menu.entry.path).toBe("/b.txt");
+    expect([menu.x, menu.y]).toEqual([12, 34]);
+    wrapper.unmount();
+  });
+
+  it("drags a tile with its kind+path identity", async () => {
+    const wrapper = mountGrid();
+    await wrapper.findAll(".wb-file-tile")[2].trigger("dragstart");
+    const payload = wrapper.emitted("drag-entries")?.at(-1)?.[0] as { paneId: string; entries: FileEntry[] };
+    expect(payload.entries.map((entry) => entry.path)).toEqual(["/c.txt"]);
+    wrapper.unmount();
+  });
+
+  it("arrow keys keep linear grid navigation (index-based selection)", async () => {
+    const wrapper = mountGrid();
+    pressKeydown(wrapper, "ArrowDown");
+    expect(wrapper.emitted("update:selection")?.at(-1)).toEqual([["file:/a.txt"]]);
   });
 });
 

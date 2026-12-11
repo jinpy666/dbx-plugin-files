@@ -112,7 +112,7 @@ import { groupByRemoteDir, resolveUploadNames, type ConflictPolicy, type UploadQ
 import { inspect, type DangerousHit } from "./lib/dangerousPaths";
 import { errorBannerOf, i18nTextOf, workbenchMessage, type ErrorBannerState, type I18nInput, type I18nText } from "./lib/i18n";
 import { isArchivePath } from "./lib/archive";
-import { DEFAULT_SIDEBAR_WIDTH, PREVIEW_MIN, clampSidebarWidth, loadConflictPolicy, loadDownloadDir, loadFavorites, loadOpenAppPrefs, loadUiPrefs, persistConflictPolicy, persistDownloadDir, persistFavorites, persistOpenAppPrefs, saveUiPrefs, resolveOpenApp, type FavoriteMap, type OpenAppPrefs, type PreviewWin } from "./lib/prefs";
+import { DEFAULT_ICON_SIZE, DEFAULT_SIDEBAR_WIDTH, DEFAULT_VIEW_MODE, PREVIEW_MIN, clampSidebarWidth, loadConflictPolicy, loadDownloadDir, loadFavorites, loadOpenAppPrefs, loadUiPrefs, persistConflictPolicy, persistDownloadDir, persistFavorites, persistOpenAppPrefs, saveUiPrefs, resolveOpenApp, updateViewPrefs, type FavoriteMap, type OpenAppPrefs, type PreviewWin, type ViewMode } from "./lib/prefs";
 import { sortEntries, toggleSortState, type SortColumn, type SortState } from "./lib/sorting";
 import { withDisplayName } from "./lib/charset";
 import { filterEntries } from "./lib/searchFilter";
@@ -208,6 +208,20 @@ const entriesTruncated = ref(false);
 const selection = ref<string[]>([]);
 const activePath = ref("");
 const sort = ref<SortState>(prefs.sort);
+// issue #109：双栏共用的文件表视图/平铺尺寸；变更即落 prefs（读-改-写），
+// 两个 FileTable 通过同一组 props 同步。
+const viewMode = ref<ViewMode>(prefs.viewMode ?? DEFAULT_VIEW_MODE);
+const iconSize = ref(prefs.iconSize ?? DEFAULT_ICON_SIZE);
+
+function setViewMode(mode: ViewMode) {
+  const next = updateViewPrefs((current) => ({ ...current, viewMode: mode }));
+  viewMode.value = next.viewMode;
+}
+
+function setIconSize(size: number) {
+  const next = updateViewPrefs((current) => ({ ...current, iconSize: size }));
+  iconSize.value = next.iconSize;
+}
 const loading = ref(true);
 const listingFailed = ref(false);
 // 流式目录列表（files/listStream P1）：chunk 陆续到达期间 sortedEntries 跳过
@@ -5491,6 +5505,8 @@ onBeforeUnmount(() => {
       :can-open-in-host="canOpenInHostToolbar"
       :bwlimit="bwlimitActive"
       :starred="toolbarStarred"
+      :view-mode="viewMode"
+      :icon-size="iconSize"
       :t="t"
       @new-folder="startNewFolder(toolbarTarget.side)"
       @upload="onUpload"
@@ -5503,6 +5519,8 @@ onBeforeUnmount(() => {
       @open-settings="openSettings()"
       @bwlimit-click="openSettings('transfer')"
       @bwlimit-set="onBwlimitSave"
+      @set-view-mode="setViewMode"
+      @set-icon-size="setIconSize"
       @toggle-favorite="toggleFavorite(toolbarTarget.side)"
       @reconnect="reconnectFromToolbar"
       @toggle-dock="(tab) => { const target = tab ?? dockTab; if (dockOpen && dockTab === target) dockOpen = false; else { dockOpen = true; dockTab = target; if (target === 'audit') auditRef?.refresh(); } }"
@@ -5571,6 +5589,8 @@ onBeforeUnmount(() => {
               :failed="listingFailed"
               :truncated="entriesTruncated"
               :streaming="leftStreaming"
+              :view-mode="viewMode"
+              :icon-size="iconSize"
               :can-write="canWrite && !confirmOpen && !previewPath"
               :filtered="Boolean(searchQuery.trim())"
               :bucket-root="Boolean(capabilities?.bucketNamespace)"
@@ -5670,6 +5690,8 @@ onBeforeUnmount(() => {
               :failed="rightListingFailed"
               :truncated="rightEntriesTruncated"
               :streaming="rightStreaming"
+              :view-mode="viewMode"
+              :icon-size="iconSize"
               :can-write="canWrite && !confirmOpen && !previewPath"
               :filtered="Boolean(rightSearchQuery.trim())"
               :bucket-root="Boolean(capabilities?.bucketNamespace)"
