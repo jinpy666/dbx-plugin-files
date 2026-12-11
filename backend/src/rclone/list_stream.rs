@@ -595,6 +595,10 @@ pub struct StreamOpts {
     pub soft_timeout: Duration,
     pub watchdog: Duration,
     pub flush_interval: Duration,
+    /// issue #110：直接进入 lsjson 流式路径，跳过 rc 全量快路径。
+    /// OSS 大目录用官方 ListObjects 200 条分页 + lsjson 逐行输出，
+    /// 首批条目无需先等快路径软超时（见 [`skip_fast_path`]）。
+    pub force_stream: bool,
 }
 
 impl Default for StreamOpts {
@@ -603,8 +607,15 @@ impl Default for StreamOpts {
             soft_timeout: soft_timeout_from_env(),
             watchdog: WATCHDOG,
             flush_interval: FLUSH_INTERVAL,
+            force_stream: false,
         }
     }
+}
+
+/// 是否跳过 rc 全量快路径：缓存判定为巨型目录，或连接策略强制流式
+/// （issue #110：OSS 固定走 200 条分页的 lsjson 流）。
+pub fn skip_fast_path(cached_escalate: bool, force_stream: bool) -> bool {
+    cached_escalate || force_stream
 }
 
 /// 解析 `DBX_FILES_LIST_STREAM_SOFT_TIMEOUT_MS`：纯函数便于单测（并发测试
@@ -697,7 +708,7 @@ pub async fn run_session(spec: SessionSpec) {
         Done(Vec<FileEntry>),
         Failed(String),
     }
-    let fast = if cached_escalate {
+    let fast = if skip_fast_path(cached_escalate, opts.force_stream) {
         FastAttempt::Skipped
     } else {
         tokio::select! {
@@ -1496,7 +1507,19 @@ mod tests {
             soft_timeout: Duration::from_secs(5),
             watchdog: Duration::from_secs(3600),
             flush_interval: Duration::from_secs(3600),
+            force_stream: false,
         }
+    }
+
+    /// Issue #110: OSS forces the lsjson stream path (skipping the rc
+    /// full-list attempt); cached huge-directory escalation keeps working
+    /// for every other backend.
+    #[test]
+    fn skip_fast_path_covers_forced_and_cached_escalation() {
+        assert!(!skip_fast_path(false, false), "normal backends try the rc fast path");
+        assert!(skip_fast_path(true, false), "cached huge dirs skip it");
+        assert!(skip_fast_path(false, true), "OSS force_stream skips it");
+        assert!(skip_fast_path(true, true));
     }
 
     #[test]

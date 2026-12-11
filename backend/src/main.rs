@@ -445,7 +445,13 @@ impl Plugin {
                         spawn_info,
                         sink,
                         cancel,
-                        opts: rclone::list_stream::StreamOpts::default(),
+                        // Issue #110: OSS lists with 200-object provider
+                        // pages, so go straight to the lsjson stream instead
+                        // of first waiting up to 5s for the full rc listing.
+                        opts: rclone::list_stream::StreamOpts {
+                            force_stream: binding.protocol == "oss",
+                            ..rclone::list_stream::StreamOpts::default()
+                        },
                         slot,
                         guard,
                     },
