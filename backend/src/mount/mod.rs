@@ -1346,6 +1346,7 @@ mod tests {
     fn mount_surface_joins_and_policy_checks() {
         let mut binding = RemoteBinding {
             remote_fs: "dbxabc123:".to_string(),
+            protocol: "s3".to_string(),
             backend_type: "s3".to_string(),
             root: "/data".to_string(),
             lock_to_root: true,

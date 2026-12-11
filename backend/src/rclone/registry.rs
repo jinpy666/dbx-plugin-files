@@ -457,6 +457,10 @@ fn validate_provider_options(
 #[derive(Debug, Clone, PartialEq)]
 pub struct RemoteBinding {
     pub remote_fs: String,
+    /// Stored connection protocol (e.g. `oss`), kept so policy decisions that
+    /// are narrower than the rclone backend type survive the registry lookup
+    /// (issue #110: OSS forces the 200-entry lsjson stream path).
+    pub protocol: String,
     /// The rclone backend type. `String` rather than `&'static str` because
     /// the custom pass-through (`rclone-custom`) derives it from the user's
     /// `service` field at connect time.
@@ -708,6 +712,7 @@ pub fn binding_for(connection: &StoredConnection) -> Result<RemoteBinding, Strin
     }
     Ok(RemoteBinding {
         remote_fs,
+        protocol: connection.protocol.clone(),
         backend_type,
         root,
         lock_to_root: connection.lock_to_root,
@@ -1391,6 +1396,19 @@ fn s3_family_parameters(connection: &StoredConnection) -> Result<Value, String> 
         _ => "Other",
     };
     insert_str(&mut params, "provider", provider);
+    // Issue #110: Aliyun OSS large prefixes list slowly because rclone's
+    // default ListObjects page is 1000 objects. Pin the provider page size
+    // to 200 so the streamed lsjson output can paint the first batch early;
+    // a custom_config list_chunk is an explicit operator override and must
+    // win, so only fill the default when the JSON did not set it.
+    if connection.protocol == "oss"
+        && !connection
+            .custom_config
+            .as_object()
+            .is_some_and(|object| object.contains_key("list_chunk"))
+    {
+        insert_str(&mut params, "list_chunk", "200");
+    }
     if let Some((_, example)) = S3_ENDPOINT_REQUIRED
         .iter()
         .find(|(protocol, _)| *protocol == connection.protocol.as_str())
@@ -2346,6 +2364,46 @@ mod tests {
         }
     }
 
+    /// Issue #110: Aliyun OSS large directories are listed with 200-object
+    /// provider pages. rclone's s3 backend exposes the ListObjects page size
+    /// as `list_chunk`; every other s3-family protocol keeps rclone's own
+    /// default (1000), and an explicit custom_config value still wins.
+    #[test]
+    fn params_for_oss_defaults_to_200_entry_list_pages() {
+        let mut connection = fixture("oss");
+        connection.access_key_id = "AK".into();
+        connection.secret_access_key = secret("oss-sk");
+        connection.endpoint = "https://oss-cn.aliyuncs.com".into();
+        let params = param_map(&connection);
+        assert_eq!(params["list_chunk"], "200", "OSS lists 200 objects per API page");
+
+        // Other s3-family vendors are untouched by the OSS-specific default.
+        for protocol in ["s3", "cos", "obs", "qiniu", "r2", "wasabi"] {
+            let mut connection = fixture(protocol);
+            connection.access_key_id = "AK".into();
+            connection.secret_access_key = secret("sk");
+            connection.endpoint = "https://vendor.example.com".into();
+            let params = param_map(&connection);
+            assert!(
+                params.get("list_chunk").is_none(),
+                "{protocol} must keep rclone's default list page size"
+            );
+        }
+    }
+
+    /// Issue #110: an explicit `list_chunk` in the advanced config JSON is
+    /// an operator override and must beat the OSS 200 default.
+    #[test]
+    fn params_for_oss_respects_custom_config_list_chunk() {
+        let mut connection = fixture("oss");
+        connection.access_key_id = "AK".into();
+        connection.secret_access_key = secret("oss-sk");
+        connection.endpoint = "https://oss-cn.aliyuncs.com".into();
+        connection.custom_config = serde_json::json!({ "list_chunk": 500 });
+        let params = param_map(&connection);
+        assert_eq!(params["list_chunk"], serde_json::json!(500));
+    }
+
     /// Every vendor quick protocol without a provider default endpoint
     /// (the whole S3_ENDPOINT_REQUIRED table) rejects an empty endpoint
     /// with the worked example in the message — never a silent AWS mapping.
@@ -2961,6 +3019,7 @@ mod tests {
         let binding = binding_for(&connection).expect("binding");
         assert_eq!(binding.remote_fs, "/srv/data");
         assert_eq!(binding.backend_type, "local");
+        assert_eq!(binding.protocol, "fs", "local binding keeps the fs protocol");
         assert_eq!(binding.root, "/srv/data");
 
         connection.root = String::new();
@@ -2972,6 +3031,23 @@ mod tests {
         connection.allow_delete = false;
         let binding = binding_for(&connection).expect("binding");
         assert!(binding.lock_to_root && binding.read_only && !binding.allow_delete);
+    }
+
+    /// Issue #110: listStream picks the OSS-only streaming policy from the
+    /// binding's protocol, so the binding must carry it verbatim.
+    #[test]
+    fn binding_for_carries_protocol_for_list_stream_routing() {
+        let mut connection = fixture("oss");
+        connection.access_key_id = "AK".into();
+        connection.secret_access_key = secret("oss-sk");
+        connection.endpoint = "https://oss-cn.aliyuncs.com".into();
+        assert_eq!(binding_for(&connection).expect("oss binding").protocol, "oss");
+
+        let mut connection = fixture("s3");
+        connection.access_key_id = "AK".into();
+        connection.secret_access_key = secret("sk");
+        connection.endpoint = "https://s3.example.com".into();
+        assert_eq!(binding_for(&connection).expect("s3 binding").protocol, "s3");
     }
 
     /// Issue #53 regression: the bucket/container field must fold in front
@@ -4051,7 +4127,12 @@ mod manifest_matrix {
                 "provider", "access_key_id", "secret_access_key", "endpoint", "region",
                 "force_path_style",
             ],
-            "oss" | "obs" => vec!["provider", "access_key_id", "secret_access_key", "endpoint"],
+            // OSS pins a 200-object ListObjects page (issue #110); obs keeps
+            // rclone's default listing behavior.
+            "oss" => vec![
+                "provider", "access_key_id", "secret_access_key", "endpoint", "list_chunk",
+            ],
+            "obs" => vec!["provider", "access_key_id", "secret_access_key", "endpoint"],
             "qiniu" => vec!["provider", "access_key_id", "secret_access_key", "endpoint"],
             // r2 pins the documented `auto` region; the rest of the vendor
             // profiles are endpoint-addressed with no extra options.

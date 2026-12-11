@@ -1027,6 +1027,7 @@ mod wiring_tests {
     fn binding(backend_type: &str, remote_fs: &str, root: &str) -> registry::RemoteBinding {
         registry::RemoteBinding {
             remote_fs: remote_fs.to_string(),
+            protocol: backend_type.to_string(),
             backend_type: backend_type.to_string(),
             root: root.to_string(),
             lock_to_root: false,
