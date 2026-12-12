@@ -2919,3 +2919,72 @@ Word/Excel 预览正常。
 **边界**：引用预定义 CMap（如 GBK-EUC-H）且未内嵌字体的 PDF 仍需
 `vendor/pdf/cmaps/*` 资产，插件内没有该目录；这类文件会少字/空白页，
 属另一项待办（需要把 PDF 资产随包分发，或换用内嵌字体的预览链路）。
+
+## rclone v1.76.0 对标（新后端 / 文件协议能力 / index）（2026-12-04，0.1.99-beta.1）
+
+**引擎基线**：`v1.75.2-dbx.1` → `v1.76.0-dbx.1`。上游 v1.76.0 从 master 切出，
+而旧 `dbx` 分支基于 v1.75-stable tag，直接 merge 会产生 70+ 条 stable 分支
+cherry-pick 的假冲突；因此 fork 改为**以 v1.76.0 为基重建**，按序重放两个
+本地改动（`dbx-plugin-build.yml` + `bin/make_rc_docs.sh` CI no-op）和 sftp
+`chmod`/`stat` 补丁（`backend/command` + POSIX metadata）。`go build` 与
+`go test ./backend/sftp -run TestChmod` 通过；tag `v1.76.0-dbx.1` 经 fork
+CI 产出 5 架构 zip + SHA256SUMS。
+
+**新后端（2）**：`dosya`（API key → `api_key`，workspace/api_url 走高级 JSON）、
+`kdrive`（OAuth `client_id`/`token`/`endpoint`；PKCE 无 client_secret）。
+两者均为一级通用协议，`PROTOCOLS` 86→93、`GENERIC_PROTOCOLS` 53→55；
+表单实际展示 87 种（5 个 S3 厂商改为 provider 预设，见下）。
+
+**新 S3 厂商（5）改走 provider 预设（连接表单优化轮，2026-12-04）**：
+`autonomys`/`cellar`/`infomaniak`/`neon`/`relaix` 不再各占一个协议位，改为
+`s3` 表单里的 `s3_provider` 预设（auto/AWS/Minio/Autonomys/Cellar/
+Infomaniak/Neon/RelAix/Other）。preset 直接写 rclone `provider`；
+`auto` 保留 endpoint 启发式（空=AWS，有值=Other）；非 AWS/Other 的 preset
+强制 endpoint。5 个旧协议值保留在 `PROTOCOLS`/`rclone_type`/provider 映射里作
+兼容别名（MCP/导入直写仍可用），`S3_FAMILY_PROTOCOLS` 保持 17。协议下拉
+92→87，`s3_provider` 同步进 MCP 内联参数（`s3Provider`）。
+
+**provider 表**：`providers_v1.75.1.json` → `providers_v1.76.0.json`（71 后端）。
+生成规则修正：`Required` 但带默认值的选项（如 iclouddrive `service`、pixeldrain
+`api_url`）不再判为必须提供，避免 rclone 默认值被本地校验误杀。
+
+**文件协议能力**：
+- SFTP `multithread_upload`（v1.76 多连接并发分片上传）：表单开关 + MCP
+  `sftpMultithreadUpload`。
+- SMB `workstation`（NTLM 客户端工作站名）：表单字段 + MCP `smbWorkstation`。
+- S3 `backend/command link`：`files/publicLink` 新增 `options`
+  （`content-disposition`/`content-type`/`cache-control`/`encoding`/`language`/
+  `expires`），仅 s3 后端；无 options 时仍走 `operations/publiclink`。
+
+**SFTP POSIX 收尾**：chmod 对话框支持多选批量（逐条提交、失败汇总），
+目录权限回显与继承既有；FTP `SITE CHMOD` 评估结论不变——jlaffaye/ftp 无公开
+原始命令通道，需再 fork 一个 Go 模块，暂不做（错误信息保持可操作）。
+
+**rclone index**：`files/index` → rc `operations/index`（`output=[name=html]`）。
+右键目录「生成目录清单」，默写 `index.html`；索引走 unbounded rc 调用
+（逐目录遍历+上传），mock 与后端方法白名单同步。
+
+**真机实证（发布产物 v1.76.0-dbx.1 + 本地 MinIO）**：
+- `backend/command link`：`opt.response-content-disposition/type` + `expire`
+  的 rc 载荷返回签名 URL，curl 响应对应 `Content-Disposition: attachment;
+  filename="renamed.txt"`、`Content-Type: text/plain`（与插件
+  `public_link_with_options` 逐字段同形）。
+- `operations/index`：`{"fs":"m:bucket","opt":{"output":["index.html=html"],
+  "linkIndex":true}}` 在桶内及本地目录均写出 `index.html`。
+- 发布二进制的 `rclone config providers` 与内嵌
+  `providers_v1.76.0.json` 逐项一致（71 后端）。
+
+**连接表单顺序与文案（零存储变更）**：字段重排为「基础 → 地址 → 结构 →
+凭据 → 选项 → 根/门禁 → 高级 JSON」，修掉 `config` 夹在 endpoint 与 bucket
+中间的问题；s3 的 AK/SK 移到 bucket 之后，`s3_provider` 紧跟 protocol。
+补充 endpoint（S3 先选预设）、root（空=/ 用默认根）、lock_to_root（仅 root
+设置时生效）、read_only（删除由 allow delete 单独控制）七语文案。
+高级字段渐进披露依赖宿主 `all_of`（v0.6.16+），本轮不做，单独立项。
+协议下拉分组/搜索属宿主能力，已记录 `HOST_FEEDBACK` F-6。
+
+**验证**：
+- `cargo test --locked`：646 passed（含新增 index/link、S3 preset/别名单测）。
+- `node scripts/connection-forms/verify.mjs files`：PASS（87 协议 ×2 = 174 组合，
+  七语标签/描述/占位符/选项断言）。
+- `pnpm typecheck` / `pnpm test`（786 passed）/ `pnpm build`：通过。
+- `python3 scripts/validate_repo.py`：PASS（87 dispatch arms == 白名单）。

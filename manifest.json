@@ -230,6 +230,10 @@
               "value": "doi"
             },
             {
+              "label": "dosya.dev",
+              "value": "dosya"
+            },
+            {
               "label": "Drime",
               "value": "drime"
             },
@@ -300,6 +304,10 @@
             {
               "label": "Jottacloud",
               "value": "jottacloud"
+            },
+            {
+              "label": "kDrive (Infomaniak)",
+              "value": "kdrive"
             },
             {
               "label": "Linkbox",
@@ -401,6 +409,58 @@
           "description": "Pick a storage backend: popular backends get a dedicated form; generic backends reuse the common fields and take extra options as JSON."
         },
         {
+          "key": "s3_provider",
+          "label": "S3 provider",
+          "type": "select",
+          "binding": "config",
+          "default": "auto",
+          "options": [
+            {
+              "label": "Auto (AWS default / generic S3)",
+              "value": "auto"
+            },
+            {
+              "label": "Amazon Web Services",
+              "value": "AWS"
+            },
+            {
+              "label": "MinIO",
+              "value": "Minio"
+            },
+            {
+              "label": "Autonomys Auto Drive",
+              "value": "Autonomys"
+            },
+            {
+              "label": "Clever Cloud Cellar",
+              "value": "Cellar"
+            },
+            {
+              "label": "Infomaniak Swiss Backup",
+              "value": "Infomaniak"
+            },
+            {
+              "label": "Neon Object Storage",
+              "value": "Neon"
+            },
+            {
+              "label": "RelAix.Storage",
+              "value": "RelAix"
+            },
+            {
+              "label": "Other S3-compatible",
+              "value": "Other"
+            }
+          ],
+          "description": "Provider signature used for vendor-specific S3 quirks (addressing style, copy limits, regions). Auto keeps the endpoint heuristic: empty endpoint = AWS, otherwise generic S3.",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "s3"
+            ]
+          }
+        },
+        {
           "key": "gcs_auth_mode",
           "label": "Auth Method",
           "type": "select",
@@ -464,6 +524,7 @@
               "hdfs",
               "http",
               "imagekit",
+              "kdrive",
               "netstorage",
               "oracleobjectstorage",
               "qingstor",
@@ -474,9 +535,9 @@
           "required_when": {
             "field": "protocol",
             "one_of": [
-              "oss",
               "azblob",
               "obs",
+              "oss",
               "cos",
               "qiniu",
               "r2",
@@ -506,259 +567,7 @@
               "quatrix"
             ]
           },
-          "description": "Service address. GCS: leave empty for Google's default endpoint; custom GCS endpoints use host[:port]. Object storage/WebDAV: https://host; FTP: ftp(s)://host[:21]; SFTP: ssh://user@host[:22]; SMB: host[:445]; http: full URL; hdfs: namenode:8020; netstorage/quatrix: host name; azurefiles: optional service URL. S3-compatible vendors take their vendor S3 endpoint: R2 https://<accountid>.r2.cloudflarestorage.com; Wasabi https://s3.<region>.wasabisys.com; Spaces https://s3.<region>.digitaloceanspaces.com; Scaleway https://s3.<region>.scw.cloud; IDrive e2 account endpoint; US3 https://s3-<region>.ufileos.com; China Mobile EOS https://eos-<region>-1.cmecloud.cn; Netease NOS https://s3.netease.com; BOS https://s3.<region>.bcebos.com; TOS https://tos-s3-<region>.volces.com; KS3 https://s3.<region>.ksyuncs.com."
-        },
-        {
-          "key": "config",
-          "label": "Advanced options (JSON)",
-          "type": "textarea",
-          "binding": "config",
-          "default": "{}",
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "alias",
-              "archive",
-              "azurefiles",
-              "b2",
-              "box",
-              "chunker",
-              "cloudinary",
-              "combine",
-              "compress",
-              "crypt",
-              "doi",
-              "drime",
-              "fichier",
-              "filefabric",
-              "filelu",
-              "filen",
-              "filescom",
-              "gofile",
-              "google photos",
-              "hasher",
-              "hdfs",
-              "hidrive",
-              "http",
-              "huaweidrive",
-              "iclouddrive",
-              "imagekit",
-              "internetarchive",
-              "internxt",
-              "jottacloud",
-              "linkbox",
-              "mailru",
-              "mega",
-              "memory",
-              "netstorage",
-              "opendrive",
-              "oracleobjectstorage",
-              "pikpak",
-              "pixeldrain",
-              "premiumizeme",
-              "protondrive",
-              "putio",
-              "qingstor",
-              "quatrix",
-              "shade",
-              "sharefile",
-              "sia",
-              "storj",
-              "sugarsync",
-              "swift",
-              "tardigrade",
-              "ulozto",
-              "union",
-              "zoho",
-              "s3",
-              "gcs",
-              "oss",
-              "cos",
-              "obs",
-              "qiniu",
-              "r2",
-              "wasabi",
-              "spaces",
-              "scaleway",
-              "idrive",
-              "us3",
-              "ecloud",
-              "nos",
-              "bos",
-              "tos",
-              "ks3"
-            ]
-          },
-          "placeholder": "{ \"encoding\": \"Slash,Dot\" }",
-          "description": "Optional extra options for the selected backend as a JSON object, using the option names from rclone's docs. Unknown options are rejected with the list of valid names; common settings have dedicated fields above. S3-family note: upload ACLs use `acl` (e.g. `private`, `bucket-owner-full-control`); TLS server-certificate verification is toggled by the dedicated field below, not by options here."
-        },
-        {
-          "key": "access_token",
-          "label": "Access token",
-          "type": "password",
-          "binding": "secret",
-          "default": "",
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "dropbox",
-              "gdrive",
-              "onedrive",
-              "yandex-disk",
-              "box",
-              "drime",
-              "gofile"
-            ]
-          },
-          "required_when": {
-            "field": "protocol",
-            "one_of": [
-              "yandex-disk"
-            ]
-          },
-          "description": "OAuth or API access token issued by the provider (drive services, box, drime, gofile); add a refresh token for OAuth so it renews automatically."
-        },
-        {
-          "key": "client_id",
-          "label": "OAuth client ID",
-          "type": "text",
-          "binding": "config",
-          "default": "",
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "aliyun-drive",
-              "dropbox",
-              "gdrive",
-              "google photos",
-              "onedrive",
-              "box",
-              "hidrive",
-              "huaweidrive",
-              "jottacloud",
-              "mailru",
-              "premiumizeme",
-              "putio",
-              "sharefile",
-              "zoho"
-            ]
-          },
-          "placeholder": "your-app-client-id",
-          "description": "OAuth client ID of a registered application, for OAuth-configured cloud backends (drive services, google photos, box, hidrive, huaweidrive, jottacloud, mailru, premiumizeme, putio, sharefile, zoho)."
-        },
-        {
-          "key": "client_secret",
-          "label": "OAuth client secret",
-          "type": "password",
-          "binding": "secret",
-          "default": "",
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "aliyun-drive",
-              "dropbox",
-              "gdrive",
-              "google photos",
-              "onedrive",
-              "box",
-              "hidrive",
-              "huaweidrive",
-              "jottacloud",
-              "mailru",
-              "premiumizeme",
-              "putio",
-              "sharefile",
-              "zoho"
-            ]
-          },
-          "description": "OAuth client secret of the registered application, kept in the host secret binding."
-        },
-        {
-          "key": "refresh_token",
-          "label": "OAuth refresh token",
-          "type": "password",
-          "binding": "secret",
-          "default": "",
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "aliyun-drive",
-              "dropbox",
-              "gdrive",
-              "onedrive"
-            ]
-          },
-          "description": "OAuth refresh token used to mint new access tokens when the current one expires."
-        },
-        {
-          "key": "drive_type",
-          "label": "Drive type",
-          "type": "select",
-          "binding": "config",
-          "default": "resource",
-          "options": [
-            {
-              "label": "Resource drive",
-              "value": "resource"
-            },
-            {
-              "label": "Share drive",
-              "value": "share"
-            },
-            {
-              "label": "Backup drive",
-              "value": "backup"
-            }
-          ],
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "aliyun-drive"
-            ]
-          },
-          "description": "Which Alibaba Drive space to open: personal (resource), shared, or backup."
-        },
-        {
-          "key": "email",
-          "label": "Account email",
-          "type": "text",
-          "binding": "config",
-          "default": "",
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "koofr"
-            ]
-          },
-          "placeholder": "you@example.com",
-          "required_when": {
-            "field": "protocol",
-            "one_of": [
-              "koofr"
-            ]
-          },
-          "description": "Koofr account email used to sign in."
-        },
-        {
-          "key": "repo_name",
-          "label": "Library name",
-          "type": "text",
-          "binding": "config",
-          "default": "",
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "seafile"
-            ]
-          },
-          "placeholder": "My Library",
-          "required_when": {
-            "field": "protocol",
-            "one_of": [
-              "seafile"
-            ]
-          },
-          "description": "Name of an existing Seafile library to open."
+          "description": "Service address. GCS: leave empty for Google's default endpoint; custom GCS endpoints use host[:port]. Object storage/WebDAV: https://host; FTP: ftp(s)://host[:21]; SFTP: ssh://user@host[:22]; SMB: host[:445]; http: full URL; hdfs: namenode:8020; netstorage/quatrix: host name; azurefiles: optional service URL. S3-compatible vendors take their vendor S3 endpoint: R2 https://<accountid>.r2.cloudflarestorage.com; Wasabi https://s3.<region>.wasabisys.com; Spaces https://s3.<region>.digitaloceanspaces.com; Scaleway https://s3.<region>.scw.cloud; IDrive e2 account endpoint; US3 https://s3-<region>.ufileos.com; China Mobile EOS https://eos-<region>-1.cmecloud.cn; Netease NOS https://s3.netease.com; BOS https://s3.<region>.bcebos.com; TOS https://tos-s3-<region>.volces.com; KS3 https://s3.<region>.ksyuncs.com. S3: choose the provider preset below first; enter the vendor's S3 endpoint (leave empty for AWS)."
         },
         {
           "key": "bucket",
@@ -811,6 +620,21 @@
               "azblob"
             ]
           }
+        },
+        {
+          "key": "share",
+          "label": "Share",
+          "type": "text",
+          "binding": "config",
+          "default": "",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "smb",
+              "azurefiles"
+            ]
+          },
+          "description": "Optional share for SMB and azurefiles; leave empty to list server shares. share/sub/path uses the sub-path as the root."
         },
         {
           "key": "account_name",
@@ -888,74 +712,6 @@
               "gcs"
             ]
           }
-        },
-        {
-          "key": "region",
-          "label": "Region",
-          "type": "text",
-          "binding": "config",
-          "default": "",
-          "placeholder": "us-east-1",
-          "description": "S3 region; leave empty to default to us-east-1 (AWS, MinIO, Ceph). Oracle Object Storage takes its OCI region identifier (e.g. us-ashburn-1).",
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "s3",
-              "oracleobjectstorage"
-            ]
-          },
-          "required_when": {
-            "field": "protocol",
-            "one_of": [
-              "oracleobjectstorage"
-            ]
-          }
-        },
-        {
-          "key": "enable_virtual_host_style",
-          "label": "Virtual-host style",
-          "type": "boolean",
-          "binding": "config",
-          "default": false,
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "s3"
-            ]
-          },
-          "description": "Address buckets as virtual hostnames (bucket.host) instead of path-style URLs; enable when the provider requires it."
-        },
-        {
-          "key": "no_check_certificate",
-          "label": "Skip certificate verification",
-          "type": "boolean",
-          "binding": "config",
-          "default": false,
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "s3",
-              "gcs",
-              "oss",
-              "cos",
-              "obs",
-              "qiniu",
-              "r2",
-              "wasabi",
-              "spaces",
-              "scaleway",
-              "idrive",
-              "us3",
-              "ecloud",
-              "nos",
-              "bos",
-              "tos",
-              "ks3",
-              "webdav",
-              "http"
-            ]
-          },
-          "description": "Do not verify the server TLS certificate (insecure). For test endpoints with expired or self-signed certificates; a dedicated engine process serves such connections, other connections keep full verification. WebDAV/HTTP use rclone's own flag; S3-family backends have no per-connection TLS option, so the toggle is honored process-wide for this connection only."
         },
         {
           "key": "access_key_id",
@@ -1074,40 +830,6 @@
           "description": "Secret kept in the host secret binding: S3-compatible secret access key (s3/obs/oss/qiniu/r2/wasabi/spaces/scaleway/idrive/us3/ecloud/nos/bos/tos/ks3 — for R2, the Secret Access Key of an R2 API token); b2 application key; azurefiles account key; qingstor/internetarchive access secret; sugarsync private access key; cloudinary API secret; imagekit private key."
         },
         {
-          "key": "token",
-          "label": "API key / token",
-          "type": "password",
-          "binding": "secret",
-          "default": "",
-          "placeholder": "your-api-key-or-token",
-          "visible_when": {
-            "field": "protocol",
-            "one_of": [
-              "fichier",
-              "filefabric",
-              "filelu",
-              "filen",
-              "linkbox",
-              "pixeldrain",
-              "quatrix",
-              "shade",
-              "storj",
-              "tardigrade",
-              "ulozto"
-            ]
-          },
-          "required_when": {
-            "field": "protocol",
-            "one_of": [
-              "filelu",
-              "linkbox",
-              "quatrix",
-              "shade"
-            ]
-          },
-          "description": "API key, token, or access grant, kept in the host secret binding: fichier/filelu/pixeldrain/quatrix/shade API key, ulozto app token, linkbox token, storj/tardigrade access grant, filen API key, filefabric permanent token."
-        },
-        {
           "key": "secret_id",
           "label": "Secret ID",
           "type": "password",
@@ -1162,19 +884,140 @@
           "description": "Session token required when signing in with temporary (STS) credentials; leave empty for permanent keys."
         },
         {
-          "key": "share",
-          "label": "Share",
+          "key": "token",
+          "label": "API key / token",
+          "type": "password",
+          "binding": "secret",
+          "default": "",
+          "placeholder": "your-api-key-or-token",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "fichier",
+              "filefabric",
+              "filelu",
+              "filen",
+              "linkbox",
+              "pixeldrain",
+              "quatrix",
+              "shade",
+              "storj",
+              "tardigrade",
+              "ulozto",
+              "dosya",
+              "kdrive"
+            ]
+          },
+          "required_when": {
+            "field": "protocol",
+            "one_of": [
+              "filelu",
+              "linkbox",
+              "quatrix",
+              "shade",
+              "dosya"
+            ]
+          },
+          "description": "API key, token, or access grant, kept in the host secret binding: fichier/filelu/pixeldrain/quatrix/shade API key, ulozto app token, linkbox token, storj/tardigrade access grant, filen API key, filefabric permanent token."
+        },
+        {
+          "key": "client_id",
+          "label": "OAuth client ID",
           "type": "text",
           "binding": "config",
           "default": "",
           "visible_when": {
             "field": "protocol",
             "one_of": [
-              "smb",
-              "azurefiles"
+              "aliyun-drive",
+              "dropbox",
+              "gdrive",
+              "google photos",
+              "onedrive",
+              "box",
+              "hidrive",
+              "huaweidrive",
+              "jottacloud",
+              "kdrive",
+              "mailru",
+              "premiumizeme",
+              "putio",
+              "sharefile",
+              "zoho"
             ]
           },
-          "description": "Optional share for SMB and azurefiles; leave empty to list server shares. share/sub/path uses the sub-path as the root."
+          "placeholder": "your-app-client-id",
+          "description": "OAuth client ID of a registered application, for OAuth-configured cloud backends (drive services, google photos, box, hidrive, huaweidrive, jottacloud, mailru, premiumizeme, putio, sharefile, zoho)."
+        },
+        {
+          "key": "client_secret",
+          "label": "OAuth client secret",
+          "type": "password",
+          "binding": "secret",
+          "default": "",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "aliyun-drive",
+              "dropbox",
+              "gdrive",
+              "google photos",
+              "onedrive",
+              "box",
+              "hidrive",
+              "huaweidrive",
+              "jottacloud",
+              "mailru",
+              "premiumizeme",
+              "putio",
+              "sharefile",
+              "zoho"
+            ]
+          },
+          "description": "OAuth client secret of the registered application, kept in the host secret binding."
+        },
+        {
+          "key": "access_token",
+          "label": "Access token",
+          "type": "password",
+          "binding": "secret",
+          "default": "",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "dropbox",
+              "gdrive",
+              "onedrive",
+              "yandex-disk",
+              "box",
+              "drime",
+              "gofile"
+            ]
+          },
+          "required_when": {
+            "field": "protocol",
+            "one_of": [
+              "yandex-disk"
+            ]
+          },
+          "description": "OAuth or API access token issued by the provider (drive services, box, drime, gofile); add a refresh token for OAuth so it renews automatically."
+        },
+        {
+          "key": "refresh_token",
+          "label": "OAuth refresh token",
+          "type": "password",
+          "binding": "secret",
+          "default": "",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "aliyun-drive",
+              "dropbox",
+              "gdrive",
+              "onedrive"
+            ]
+          },
+          "description": "OAuth refresh token used to mint new access tokens when the current one expires."
         },
         {
           "key": "username",
@@ -1252,6 +1095,21 @@
           "default": "",
           "placeholder": "WORKGROUP",
           "description": "NTLM domain or workgroup; leave empty when not needed.",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "smb"
+            ]
+          }
+        },
+        {
+          "key": "smb_workstation",
+          "label": "Workstation name",
+          "type": "text",
+          "binding": "config",
+          "default": "",
+          "placeholder": "FILES-CLIENT",
+          "description": "NTLM workstation name sent during authentication. Some domain-joined Windows servers pin it per account; leave empty to send none.",
           "visible_when": {
             "field": "protocol",
             "one_of": [
@@ -1357,6 +1215,21 @@
           "description": "Strict verifies against known host keys; Tolerate accepts new hosts but rejects changed keys; Trust skips verification (insecure)."
         },
         {
+          "key": "sftp_multithread_upload",
+          "label": "Multi-thread uploads",
+          "type": "boolean",
+          "binding": "config",
+          "default": false,
+          "description": "Upload large files over several SFTP connections at once. Requires a server that allows non-sequential writes (OpenSSH does); some SFTP gateways reject it.",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "sftp",
+              "sftp-native"
+            ]
+          }
+        },
+        {
           "key": "display_charset",
           "label": "Display filename encoding",
           "type": "select",
@@ -1393,13 +1266,151 @@
           "description": "For FTP servers that store names in a non-UTF-8 legacy encoding (e.g. Chinese GBK servers showing garbled names). Auto keeps rclone UTF-8 behavior; display only — file operations keep working."
         },
         {
+          "key": "drive_type",
+          "label": "Drive type",
+          "type": "select",
+          "binding": "config",
+          "default": "resource",
+          "options": [
+            {
+              "label": "Resource drive",
+              "value": "resource"
+            },
+            {
+              "label": "Share drive",
+              "value": "share"
+            },
+            {
+              "label": "Backup drive",
+              "value": "backup"
+            }
+          ],
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "aliyun-drive"
+            ]
+          },
+          "description": "Which Alibaba Drive space to open: personal (resource), shared, or backup."
+        },
+        {
+          "key": "email",
+          "label": "Account email",
+          "type": "text",
+          "binding": "config",
+          "default": "",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "koofr"
+            ]
+          },
+          "placeholder": "you@example.com",
+          "required_when": {
+            "field": "protocol",
+            "one_of": [
+              "koofr"
+            ]
+          },
+          "description": "Koofr account email used to sign in."
+        },
+        {
+          "key": "repo_name",
+          "label": "Library name",
+          "type": "text",
+          "binding": "config",
+          "default": "",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "seafile"
+            ]
+          },
+          "placeholder": "My Library",
+          "required_when": {
+            "field": "protocol",
+            "one_of": [
+              "seafile"
+            ]
+          },
+          "description": "Name of an existing Seafile library to open."
+        },
+        {
+          "key": "region",
+          "label": "Region",
+          "type": "text",
+          "binding": "config",
+          "default": "",
+          "placeholder": "us-east-1",
+          "description": "S3 region; leave empty to default to us-east-1 (AWS, MinIO, Ceph). Oracle Object Storage takes its OCI region identifier (e.g. us-ashburn-1).",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "s3",
+              "oracleobjectstorage"
+            ]
+          },
+          "required_when": {
+            "field": "protocol",
+            "one_of": [
+              "oracleobjectstorage"
+            ]
+          }
+        },
+        {
+          "key": "enable_virtual_host_style",
+          "label": "Virtual-host style",
+          "type": "boolean",
+          "binding": "config",
+          "default": false,
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "s3"
+            ]
+          },
+          "description": "Address buckets as virtual hostnames (bucket.host) instead of path-style URLs; enable when the provider requires it."
+        },
+        {
+          "key": "no_check_certificate",
+          "label": "Skip certificate verification",
+          "type": "boolean",
+          "binding": "config",
+          "default": false,
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "s3",
+              "gcs",
+              "oss",
+              "cos",
+              "obs",
+              "qiniu",
+              "r2",
+              "wasabi",
+              "spaces",
+              "scaleway",
+              "idrive",
+              "us3",
+              "ecloud",
+              "nos",
+              "bos",
+              "tos",
+              "ks3",
+              "webdav",
+              "http"
+            ]
+          },
+          "description": "Do not verify the server TLS certificate (insecure). For test endpoints with expired or self-signed certificates; a dedicated engine process serves such connections, other connections keep full verification. WebDAV/HTTP use rclone's own flag; S3-family backends have no per-connection TLS option, so the toggle is honored process-wide for this connection only."
+        },
+        {
           "key": "root",
           "label": "Root path",
           "type": "text",
           "binding": "config",
           "default": "",
           "placeholder": "/srv/share or ~/data",
-          "description": "All operations are confined under this root when set."
+          "description": "All operations are confined under this root when set. Empty or / uses the connection default root."
         },
         {
           "key": "lock_to_root",
@@ -1407,7 +1418,7 @@
           "type": "boolean",
           "binding": "config",
           "default": false,
-          "description": "Reject any path outside the configured root."
+          "description": "Reject any path outside the configured root. Only meaningful when a root is set."
         },
         {
           "key": "timeout_secs",
@@ -1418,12 +1429,98 @@
           "description": "Per-operation timeout in seconds; leave empty for the 30s default (minimum 1)."
         },
         {
+          "key": "config",
+          "label": "Advanced options (JSON)",
+          "type": "textarea",
+          "binding": "config",
+          "default": "{}",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "alias",
+              "archive",
+              "azurefiles",
+              "b2",
+              "box",
+              "chunker",
+              "cloudinary",
+              "combine",
+              "compress",
+              "crypt",
+              "doi",
+              "dosya",
+              "drime",
+              "fichier",
+              "filefabric",
+              "filelu",
+              "filen",
+              "filescom",
+              "gofile",
+              "google photos",
+              "hasher",
+              "hdfs",
+              "hidrive",
+              "http",
+              "huaweidrive",
+              "iclouddrive",
+              "imagekit",
+              "internetarchive",
+              "internxt",
+              "jottacloud",
+              "kdrive",
+              "linkbox",
+              "mailru",
+              "mega",
+              "memory",
+              "netstorage",
+              "opendrive",
+              "oracleobjectstorage",
+              "pikpak",
+              "pixeldrain",
+              "premiumizeme",
+              "protondrive",
+              "putio",
+              "qingstor",
+              "quatrix",
+              "shade",
+              "sharefile",
+              "sia",
+              "storj",
+              "sugarsync",
+              "swift",
+              "tardigrade",
+              "ulozto",
+              "union",
+              "zoho",
+              "s3",
+              "gcs",
+              "oss",
+              "cos",
+              "obs",
+              "qiniu",
+              "r2",
+              "wasabi",
+              "spaces",
+              "scaleway",
+              "idrive",
+              "us3",
+              "ecloud",
+              "nos",
+              "bos",
+              "tos",
+              "ks3"
+            ]
+          },
+          "placeholder": "{ \"encoding\": \"Slash,Dot\" }",
+          "description": "Optional extra options for the selected backend as a JSON object, using the option names from rclone's docs. Unknown options are rejected with the list of valid names; common settings have dedicated fields above. S3-family note: upload ACLs use `acl` (e.g. `private`, `bucket-owner-full-control`); TLS server-certificate verification is toggled by the dedicated field below, not by options here."
+        },
+        {
           "key": "read_only",
           "label": "Read only",
           "type": "boolean",
           "binding": "config",
           "default": false,
-          "description": "Reject every write operation on this connection."
+          "description": "Reject every write operation on this connection. Delete protection is controlled separately by allow delete."
         },
         {
           "key": "allow_delete",
@@ -1494,14 +1591,25 @@
                 "gcs": "Google Cloud Storage",
                 "azblob": "Azure Blob Storage",
                 "obs": "华为云 OBS",
-                "webdav": "WebDAV",
-                "ftp": "FTP",
-                "sftp": "SFTP",
-                "smb": "SMB / CIFS",
-                "sftp-native": "SFTP（原生）",
                 "oss": "阿里云 OSS",
                 "cos": "腾讯云 COS",
                 "qiniu": "七牛云 Kodo",
+                "r2": "Cloudflare R2",
+                "wasabi": "Wasabi",
+                "spaces": "DigitalOcean Spaces",
+                "scaleway": "Scaleway",
+                "idrive": "IDrive e2",
+                "us3": "UCloud US3",
+                "ecloud": "移动云 EOS",
+                "nos": "网易数帆 NOS",
+                "bos": "百度智能云 BOS",
+                "tos": "火山引擎 TOS",
+                "ks3": "金山云 KS3",
+                "webdav": "WebDAV",
+                "ftp": "FTP",
+                "sftp": "SFTP",
+                "sftp-native": "SFTP（原生）",
+                "smb": "SMB / CIFS",
                 "aliyun-drive": "阿里云盘",
                 "dropbox": "Dropbox",
                 "gdrive": "Google Drive",
@@ -1521,6 +1629,7 @@
                 "compress": "Compress",
                 "crypt": "Crypt",
                 "doi": "DOI",
+                "dosya": "dosya.dev",
                 "drime": "Drime",
                 "fichier": "1Fichier",
                 "filefabric": "Enterprise File Fabric",
@@ -1528,6 +1637,7 @@
                 "filen": "Filen",
                 "filescom": "Files.com",
                 "gofile": "Gofile",
+                "google photos": "Google 相册",
                 "hasher": "Hasher",
                 "hdfs": "HDFS",
                 "hidrive": "HiDrive",
@@ -1538,11 +1648,14 @@
                 "internetarchive": "Internet Archive",
                 "internxt": "Internxt",
                 "jottacloud": "Jottacloud",
+                "kdrive": "kDrive (Infomaniak)",
                 "linkbox": "Linkbox",
                 "mailru": "Mail.ru Cloud",
                 "mega": "Mega",
+                "memory": "Memory（内存测试盘）",
                 "netstorage": "Akamai NetStorage",
                 "opendrive": "OpenDrive",
+                "oracleobjectstorage": "Oracle 对象存储",
                 "pikpak": "PikPak",
                 "pixeldrain": "Pixeldrain",
                 "premiumizeme": "premiumize.me",
@@ -1559,32 +1672,18 @@
                 "tardigrade": "Tardigrade",
                 "ulozto": "Uloz.to",
                 "union": "Union",
-                "zoho": "Zoho WorkDrive",
-                "r2": "Cloudflare R2",
-                "wasabi": "Wasabi",
-                "spaces": "DigitalOcean Spaces",
-                "scaleway": "Scaleway",
-                "idrive": "IDrive e2",
-                "us3": "UCloud US3",
-                "ecloud": "移动云 EOS",
-                "nos": "网易数帆 NOS",
-                "bos": "百度智能云 BOS",
-                "tos": "火山引擎 TOS",
-                "ks3": "金山云 KS3",
-                "google photos": "Google 相册",
-                "memory": "Memory（内存测试盘）",
-                "oracleobjectstorage": "Oracle 对象存储"
+                "zoho": "Zoho WorkDrive"
               },
               "description": "选择存储后端：常见后端有专属表单；通用后端复用下方通用字段，额外选项以 JSON 提供。"
             },
             "root": {
               "label": "根路径",
               "placeholder": "/srv/share 或 ~/data",
-              "description": "设置后所有操作都限制在该根路径内。"
+              "description": "设置后所有操作都限制在该根路径内。 留空或 / 表示连接默认根目录。"
             },
             "lock_to_root": {
               "label": "锁定在根路径内",
-              "description": "拒绝任何超出所配置根路径的操作。"
+              "description": "拒绝任何超出所配置根路径的操作。 仅在设置了根目录时生效。"
             },
             "config": {
               "label": "高级选项（JSON）",
@@ -1630,7 +1729,7 @@
             },
             "endpoint": {
               "label": "端点",
-              "description": "服务地址。对象存储/WebDAV：https://host；FTP：ftp(s)://host[:21]；SFTP：ssh://user@host[:22]；SMB：host[:445]；http：完整 URL；hdfs：namenode:8020；netstorage/quatrix：主机名；azurefiles：可选服务 URL。 S3 兼容厂商填写其 S3 端点：R2 https://<accountid>.r2.cloudflarestorage.com；Wasabi https://s3.<region>.wasabisys.com；Spaces https://<region>.digitaloceanspaces.com；Scaleway https://s3.<region>.scw.cloud；IDrive e2 账号端点；US3 https://s3-<region>.ufileos.com；移动云 EOS https://eos-<region>-1.cmecloud.cn；网易数帆 NOS https://s3.netease.com；BOS https://s3.<region>.bcebos.com；TOS https://tos-s3-<region>.volces.com；KS3 https://s3.<region>.ksyuncs.com。"
+              "description": "服务地址。对象存储/WebDAV：https://host；FTP：ftp(s)://host[:21]；SFTP：ssh://user@host[:22]；SMB：host[:445]；http：完整 URL；hdfs：namenode:8020；netstorage/quatrix：主机名；azurefiles：可选服务 URL。 S3 兼容厂商填写其 S3 端点：R2 https://<accountid>.r2.cloudflarestorage.com；Wasabi https://s3.<region>.wasabisys.com；Spaces https://<region>.digitaloceanspaces.com；Scaleway https://s3.<region>.scw.cloud；IDrive e2 账号端点；US3 https://s3-<region>.ufileos.com；移动云 EOS https://eos-<region>-1.cmecloud.cn；网易数帆 NOS https://s3.netease.com；BOS https://s3.<region>.bcebos.com；TOS https://tos-s3-<region>.volces.com；KS3 https://s3.<region>.ksyuncs.com。 S3：先选下方厂商预设，再填该厂商的 S3 端点（AWS 可留空）。"
             },
             "share": {
               "label": "共享名",
@@ -1731,7 +1830,7 @@
             },
             "read_only": {
               "label": "只读",
-              "description": "拒绝该连接上的所有写操作。"
+              "description": "拒绝该连接上的所有写操作。 删除仍由「允许删除」开关单独控制。"
             },
             "allow_delete": {
               "label": "允许删除",
@@ -1763,6 +1862,30 @@
                 "big5": "Big5（繁体中文）",
                 "shift_jis": "Shift-JIS（日语）",
                 "windows-1252": "Windows-1252 / Latin-1"
+              }
+            },
+            "smb_workstation": {
+              "label": "工作站名称",
+              "placeholder": "FILES-CLIENT",
+              "description": "认证时发送的 NTLM 工作站名称。部分加入域的 Windows 服务器会按账号限制工作站；留空表示不发送。"
+            },
+            "sftp_multithread_upload": {
+              "label": "多线程上传",
+              "description": "大文件通过多条 SFTP 连接并发上传。需要服务器允许非顺序写入（OpenSSH 支持）；部分 SFTP 网关会拒绝。"
+            },
+            "s3_provider": {
+              "label": "S3 厂商预设",
+              "description": "按厂商签名启用 S3 特性差异（寻址风格、拷贝上限、地域）。自动：端点留空按 AWS，填写则按通用 S3。",
+              "options": {
+                "auto": "自动（AWS 默认 / 通用 S3）",
+                "AWS": "亚马逊 AWS",
+                "Minio": "MinIO",
+                "Autonomys": "Autonomys Auto Drive",
+                "Cellar": "Clever Cloud Cellar",
+                "Infomaniak": "Infomaniak Swiss Backup",
+                "Neon": "Neon Object Storage",
+                "RelAix": "RelAix.Storage",
+                "Other": "其他 S3 兼容"
               }
             }
           }
@@ -1797,14 +1920,25 @@
                 "gcs": "Google Cloud Storage",
                 "azblob": "Azure Blob Storage",
                 "obs": "華為雲 OBS",
-                "webdav": "WebDAV",
-                "ftp": "FTP",
-                "sftp": "SFTP",
-                "smb": "SMB / CIFS",
-                "sftp-native": "SFTP（原生）",
                 "oss": "阿里雲 OSS",
                 "cos": "騰訊雲 COS",
                 "qiniu": "七牛雲 Kodo",
+                "r2": "Cloudflare R2",
+                "wasabi": "Wasabi",
+                "spaces": "DigitalOcean Spaces",
+                "scaleway": "Scaleway",
+                "idrive": "IDrive e2",
+                "us3": "UCloud US3",
+                "ecloud": "移動雲 EOS",
+                "nos": "網易數帆 NOS",
+                "bos": "百度智能雲 BOS",
+                "tos": "火山引擎 TOS",
+                "ks3": "金山雲 KS3",
+                "webdav": "WebDAV",
+                "ftp": "FTP",
+                "sftp": "SFTP",
+                "sftp-native": "SFTP（原生）",
+                "smb": "SMB / CIFS",
                 "aliyun-drive": "阿里雲盤",
                 "dropbox": "Dropbox",
                 "gdrive": "Google Drive",
@@ -1824,6 +1958,7 @@
                 "compress": "Compress",
                 "crypt": "Crypt",
                 "doi": "DOI",
+                "dosya": "dosya.dev",
                 "drime": "Drime",
                 "fichier": "1Fichier",
                 "filefabric": "Enterprise File Fabric",
@@ -1831,6 +1966,7 @@
                 "filen": "Filen",
                 "filescom": "Files.com",
                 "gofile": "Gofile",
+                "google photos": "Google 相簿",
                 "hasher": "Hasher",
                 "hdfs": "HDFS",
                 "hidrive": "HiDrive",
@@ -1841,11 +1977,14 @@
                 "internetarchive": "Internet Archive",
                 "internxt": "Internxt",
                 "jottacloud": "Jottacloud",
+                "kdrive": "kDrive (Infomaniak)",
                 "linkbox": "Linkbox",
                 "mailru": "Mail.ru Cloud",
                 "mega": "Mega",
+                "memory": "Memory（記憶體測試盤）",
                 "netstorage": "Akamai NetStorage",
                 "opendrive": "OpenDrive",
+                "oracleobjectstorage": "Oracle 物件儲存",
                 "pikpak": "PikPak",
                 "pixeldrain": "Pixeldrain",
                 "premiumizeme": "premiumize.me",
@@ -1862,32 +2001,18 @@
                 "tardigrade": "Tardigrade",
                 "ulozto": "Uloz.to",
                 "union": "Union",
-                "zoho": "Zoho WorkDrive",
-                "r2": "Cloudflare R2",
-                "wasabi": "Wasabi",
-                "spaces": "DigitalOcean Spaces",
-                "scaleway": "Scaleway",
-                "idrive": "IDrive e2",
-                "us3": "UCloud US3",
-                "ecloud": "移動雲 EOS",
-                "nos": "網易數帆 NOS",
-                "bos": "百度智能雲 BOS",
-                "tos": "火山引擎 TOS",
-                "ks3": "金山雲 KS3",
-                "google photos": "Google 相簿",
-                "memory": "Memory（記憶體測試盤）",
-                "oracleobjectstorage": "Oracle 物件儲存"
+                "zoho": "Zoho WorkDrive"
               },
               "description": "選擇儲存後端：常見後端有專屬表單；通用後端重複使用下方通用欄位，額外選項以 JSON 提供。"
             },
             "root": {
               "label": "根路徑",
               "placeholder": "/srv/share 或 ~/data",
-              "description": "設定後所有操作都限制在該根路徑內。"
+              "description": "設定後所有操作都限制在該根路徑內。 留空或 / 表示連線預設根目錄。"
             },
             "lock_to_root": {
               "label": "鎖定在根路徑內",
-              "description": "拒絕任何超出所設定根路徑的操作。"
+              "description": "拒絕任何超出所設定根路徑的操作。 僅在設定了根目錄時生效。"
             },
             "config": {
               "label": "進階選項（JSON）",
@@ -1933,7 +2058,7 @@
             },
             "endpoint": {
               "label": "端點",
-              "description": "服務位址。物件儲存/WebDAV：https://host；FTP：ftp(s)://host[:21]；SFTP：ssh://user@host[:22]；SMB：host[:445]；http：完整 URL；hdfs：namenode:8020；netstorage/quatrix：主機名稱；azurefiles：可選服務 URL。 S3 相容廠商填寫其 S3 端點：R2 https://<accountid>.r2.cloudflarestorage.com；Wasabi https://s3.<region>.wasabisys.com；Spaces https://<region>.digitaloceanspaces.com；Scaleway https://s3.<region>.scw.cloud；IDrive e2 帳號端點；US3 https://s3-<region>.ufileos.com；移動雲 EOS https://eos-<region>-1.cmecloud.cn；網易數帆 NOS https://s3.netease.com；BOS https://s3.<region>.bcebos.com；TOS https://tos-s3-<region>.volces.com；KS3 https://s3.<region>.ksyuncs.com。"
+              "description": "服務位址。物件儲存/WebDAV：https://host；FTP：ftp(s)://host[:21]；SFTP：ssh://user@host[:22]；SMB：host[:445]；http：完整 URL；hdfs：namenode:8020；netstorage/quatrix：主機名稱；azurefiles：可選服務 URL。 S3 相容廠商填寫其 S3 端點：R2 https://<accountid>.r2.cloudflarestorage.com；Wasabi https://s3.<region>.wasabisys.com；Spaces https://<region>.digitaloceanspaces.com；Scaleway https://s3.<region>.scw.cloud；IDrive e2 帳號端點；US3 https://s3-<region>.ufileos.com；移動雲 EOS https://eos-<region>-1.cmecloud.cn；網易數帆 NOS https://s3.netease.com；BOS https://s3.<region>.bcebos.com；TOS https://tos-s3-<region>.volces.com；KS3 https://s3.<region>.ksyuncs.com。 S3：先選下方廠商預設，再填該廠商的 S3 端點（AWS 可留空）。"
             },
             "share": {
               "label": "共用名稱",
@@ -2034,7 +2159,7 @@
             },
             "read_only": {
               "label": "唯讀",
-              "description": "拒絕該連線上的所有寫入操作。"
+              "description": "拒絕該連線上的所有寫入操作。 刪除仍由「允許刪除」開關單獨控制。"
             },
             "allow_delete": {
               "label": "允許刪除",
@@ -2066,6 +2191,30 @@
                 "big5": "Big5（繁體中文）",
                 "shift_jis": "Shift-JIS（日文）",
                 "windows-1252": "Windows-1252 / Latin-1"
+              }
+            },
+            "smb_workstation": {
+              "label": "工作站名稱",
+              "placeholder": "FILES-CLIENT",
+              "description": "驗證時傳送的 NTLM 工作站名稱。部分加入網域的 Windows 伺服器會依帳號限制工作站；留空表示不傳送。"
+            },
+            "sftp_multithread_upload": {
+              "label": "多執行緒上傳",
+              "description": "大檔案透過多條 SFTP 連線並行上傳。需要伺服器允許非循序寫入（OpenSSH 支援）；部分 SFTP 閘道會拒絕。"
+            },
+            "s3_provider": {
+              "label": "S3 廠商預設",
+              "description": "依廠商簽章啟用 S3 特性差異（定址風格、複製上限、區域）。自動：端點留空視為 AWS，填寫則視為通用 S3。",
+              "options": {
+                "auto": "自動（AWS 預設 / 通用 S3）",
+                "AWS": "Amazon AWS",
+                "Minio": "MinIO",
+                "Autonomys": "Autonomys Auto Drive",
+                "Cellar": "Clever Cloud Cellar",
+                "Infomaniak": "Infomaniak Swiss Backup",
+                "Neon": "Neon Object Storage",
+                "RelAix": "RelAix.Storage",
+                "Other": "其他 S3 相容"
               }
             }
           }
@@ -2100,14 +2249,25 @@
                 "gcs": "Google Cloud Storage",
                 "azblob": "Azure Blob Storage",
                 "obs": "Huawei OBS",
-                "webdav": "WebDAV",
-                "ftp": "FTP",
-                "sftp": "SFTP",
-                "smb": "SMB / CIFS",
-                "sftp-native": "SFTP (native)",
                 "oss": "Alibaba OSS",
                 "cos": "Tencent COS",
                 "qiniu": "Qiniu Kodo",
+                "r2": "Cloudflare R2",
+                "wasabi": "Wasabi",
+                "spaces": "DigitalOcean Spaces",
+                "scaleway": "Scaleway",
+                "idrive": "IDrive e2",
+                "us3": "UCloud US3",
+                "ecloud": "China Mobile EOS",
+                "nos": "Netease NOS",
+                "bos": "Baidu BOS",
+                "tos": "Volcengine TOS",
+                "ks3": "Kingsoft KS3",
+                "webdav": "WebDAV",
+                "ftp": "FTP",
+                "sftp": "SFTP",
+                "sftp-native": "SFTP (native)",
+                "smb": "SMB / CIFS",
                 "aliyun-drive": "Alibaba Drive",
                 "dropbox": "Dropbox",
                 "gdrive": "Google Drive",
@@ -2127,6 +2287,7 @@
                 "compress": "Compress",
                 "crypt": "Crypt",
                 "doi": "DOI",
+                "dosya": "dosya.dev",
                 "drime": "Drime",
                 "fichier": "1Fichier",
                 "filefabric": "Enterprise File Fabric",
@@ -2134,6 +2295,7 @@
                 "filen": "Filen",
                 "filescom": "Files.com",
                 "gofile": "Gofile",
+                "google photos": "Google Photos",
                 "hasher": "Hasher",
                 "hdfs": "HDFS",
                 "hidrive": "HiDrive",
@@ -2144,11 +2306,14 @@
                 "internetarchive": "Internet Archive",
                 "internxt": "Internxt",
                 "jottacloud": "Jottacloud",
+                "kdrive": "kDrive (Infomaniak)",
                 "linkbox": "Linkbox",
                 "mailru": "Mail.ru Cloud",
                 "mega": "Mega",
+                "memory": "Memory (testing)",
                 "netstorage": "Akamai NetStorage",
                 "opendrive": "OpenDrive",
+                "oracleobjectstorage": "Oracle Object Storage",
                 "pikpak": "PikPak",
                 "pixeldrain": "Pixeldrain",
                 "premiumizeme": "premiumize.me",
@@ -2165,21 +2330,7 @@
                 "tardigrade": "Tardigrade",
                 "ulozto": "Uloz.to",
                 "union": "Union",
-                "zoho": "Zoho WorkDrive",
-                "r2": "Cloudflare R2",
-                "wasabi": "Wasabi",
-                "spaces": "DigitalOcean Spaces",
-                "scaleway": "Scaleway",
-                "idrive": "IDrive e2",
-                "us3": "UCloud US3",
-                "ecloud": "China Mobile EOS",
-                "nos": "Netease NOS",
-                "bos": "Baidu BOS",
-                "tos": "Volcengine TOS",
-                "ks3": "Kingsoft KS3",
-                "google photos": "Google Photos",
-                "memory": "Memory (testing)",
-                "oracleobjectstorage": "Oracle Object Storage"
+                "zoho": "Zoho WorkDrive"
               },
               "description": "Pick a storage backend: popular backends get a dedicated form; generic backends reuse the common fields and take extra options as JSON."
             },
@@ -2370,6 +2521,30 @@
                 "shift_jis": "Shift-JIS (Japanese)",
                 "windows-1252": "Windows-1252 / Latin-1"
               }
+            },
+            "smb_workstation": {
+              "label": "Workstation name",
+              "placeholder": "FILES-CLIENT",
+              "description": "NTLM workstation name sent during authentication. Some domain-joined Windows servers pin it per account; leave empty to send none."
+            },
+            "sftp_multithread_upload": {
+              "label": "Multi-thread uploads",
+              "description": "Upload large files over several SFTP connections at once. Requires a server that allows non-sequential writes (OpenSSH does); some SFTP gateways reject it."
+            },
+            "s3_provider": {
+              "label": "S3 provider",
+              "description": "Provider signature used for vendor-specific S3 quirks (addressing style, copy limits, regions). Auto keeps the endpoint heuristic: empty endpoint = AWS, otherwise generic S3.",
+              "options": {
+                "auto": "Auto (AWS default / generic S3)",
+                "AWS": "Amazon Web Services",
+                "Minio": "MinIO",
+                "Autonomys": "Autonomys Auto Drive",
+                "Cellar": "Clever Cloud Cellar",
+                "Infomaniak": "Infomaniak Swiss Backup",
+                "Neon": "Neon Object Storage",
+                "RelAix": "RelAix.Storage",
+                "Other": "Other S3-compatible"
+              }
             }
           }
         },
@@ -2403,14 +2578,25 @@
                 "gcs": "Google Cloud Storage",
                 "azblob": "Azure Blob Storage",
                 "obs": "OBS de Huawei",
-                "webdav": "WebDAV",
-                "ftp": "FTP",
-                "sftp": "SFTP",
-                "smb": "SMB / CIFS",
-                "sftp-native": "SFTP (nativo)",
                 "oss": "OSS de Alibaba",
                 "cos": "COS de Tencent",
                 "qiniu": "Qiniu Kodo",
+                "r2": "Cloudflare R2",
+                "wasabi": "Wasabi",
+                "spaces": "DigitalOcean Spaces",
+                "scaleway": "Scaleway",
+                "idrive": "IDrive e2",
+                "us3": "UCloud US3",
+                "ecloud": "China Mobile EOS",
+                "nos": "Netease NOS",
+                "bos": "Baidu BOS",
+                "tos": "Volcengine TOS",
+                "ks3": "Kingsoft KS3",
+                "webdav": "WebDAV",
+                "ftp": "FTP",
+                "sftp": "SFTP",
+                "sftp-native": "SFTP (nativo)",
+                "smb": "SMB / CIFS",
                 "aliyun-drive": "Alibaba Drive",
                 "dropbox": "Dropbox",
                 "gdrive": "Google Drive",
@@ -2430,6 +2616,7 @@
                 "compress": "Compress",
                 "crypt": "Crypt",
                 "doi": "DOI",
+                "dosya": "dosya.dev",
                 "drime": "Drime",
                 "fichier": "1Fichier",
                 "filefabric": "Enterprise File Fabric",
@@ -2437,6 +2624,7 @@
                 "filen": "Filen",
                 "filescom": "Files.com",
                 "gofile": "Gofile",
+                "google photos": "Google Fotos",
                 "hasher": "Hasher",
                 "hdfs": "HDFS",
                 "hidrive": "HiDrive",
@@ -2447,11 +2635,14 @@
                 "internetarchive": "Internet Archive",
                 "internxt": "Internxt",
                 "jottacloud": "Jottacloud",
+                "kdrive": "kDrive (Infomaniak)",
                 "linkbox": "Linkbox",
                 "mailru": "Mail.ru Cloud",
                 "mega": "Mega",
+                "memory": "Memoria (pruebas)",
                 "netstorage": "Akamai NetStorage",
                 "opendrive": "OpenDrive",
+                "oracleobjectstorage": "Almacenamiento de objetos Oracle",
                 "pikpak": "PikPak",
                 "pixeldrain": "Pixeldrain",
                 "premiumizeme": "premiumize.me",
@@ -2468,32 +2659,18 @@
                 "tardigrade": "Tardigrade",
                 "ulozto": "Uloz.to",
                 "union": "Union",
-                "zoho": "Zoho WorkDrive",
-                "r2": "Cloudflare R2",
-                "wasabi": "Wasabi",
-                "spaces": "DigitalOcean Spaces",
-                "scaleway": "Scaleway",
-                "idrive": "IDrive e2",
-                "us3": "UCloud US3",
-                "ecloud": "China Mobile EOS",
-                "nos": "Netease NOS",
-                "bos": "Baidu BOS",
-                "tos": "Volcengine TOS",
-                "ks3": "Kingsoft KS3",
-                "google photos": "Google Fotos",
-                "memory": "Memoria (pruebas)",
-                "oracleobjectstorage": "Almacenamiento de objetos Oracle"
+                "zoho": "Zoho WorkDrive"
               },
               "description": "Elija un backend de almacenamiento: los más comunes tienen formulario propio; los genéricos reutilizan los campos comunes y aceptan opciones extra en JSON."
             },
             "root": {
               "label": "Ruta raíz",
               "placeholder": "/srv/share o ~/data",
-              "description": "Si se establece, todas las operaciones quedan confinadas bajo esta raíz."
+              "description": "Si se establece, todas las operaciones quedan confinadas bajo esta raíz. Vacío o / usa el directorio raíz predeterminado de la conexión."
             },
             "lock_to_root": {
               "label": "Restringir a la raíz",
-              "description": "Rechaza cualquier ruta fuera de la raíz configurada."
+              "description": "Rechaza cualquier ruta fuera de la raíz configurada. Solo tiene efecto cuando se define un directorio raíz."
             },
             "config": {
               "label": "Opciones avanzadas (JSON)",
@@ -2539,7 +2716,7 @@
             },
             "endpoint": {
               "label": "Endpoint",
-              "description": "Dirección del servicio. Almacenamiento de objetos/WebDAV: https://host; FTP: ftp(s)://host[:21]; SFTP: ssh://user@host[:22]; SMB: host[:445]; http: URL completa; hdfs: namenode:8020; netstorage/quatrix: nombre de host; azurefiles: URL de servicio opcional. Los proveedores compatibles con S3 usan su endpoint S3: R2 https://<accountid>.r2.cloudflarestorage.com; Wasabi https://s3.<region>.wasabisys.com; Spaces https://<region>.digitaloceanspaces.com; Scaleway https://s3.<region>.scw.cloud; IDrive e2 endpoint de la cuenta; US3 https://s3-<region>.ufileos.com; China Mobile EOS https://eos-<region>-1.cmecloud.cn; Netease NOS https://s3.netease.com; BOS https://s3.<region>.bcebos.com; TOS https://tos-s3-<region>.volces.com; KS3 https://s3.<region>.ksyuncs.com."
+              "description": "Dirección del servicio. Almacenamiento de objetos/WebDAV: https://host; FTP: ftp(s)://host[:21]; SFTP: ssh://user@host[:22]; SMB: host[:445]; http: URL completa; hdfs: namenode:8020; netstorage/quatrix: nombre de host; azurefiles: URL de servicio opcional. Los proveedores compatibles con S3 usan su endpoint S3: R2 https://<accountid>.r2.cloudflarestorage.com; Wasabi https://s3.<region>.wasabisys.com; Spaces https://<region>.digitaloceanspaces.com; Scaleway https://s3.<region>.scw.cloud; IDrive e2 endpoint de la cuenta; US3 https://s3-<region>.ufileos.com; China Mobile EOS https://eos-<region>-1.cmecloud.cn; Netease NOS https://s3.netease.com; BOS https://s3.<region>.bcebos.com; TOS https://tos-s3-<region>.volces.com; KS3 https://s3.<region>.ksyuncs.com. S3: elige primero el proveedor de abajo e indica su endpoint S3 (vacío para AWS)."
             },
             "share": {
               "label": "Recurso compartido",
@@ -2640,7 +2817,7 @@
             },
             "read_only": {
               "label": "Solo lectura",
-              "description": "Rechaza toda operación de escritura en esta conexión."
+              "description": "Rechaza toda operación de escritura en esta conexión. La protección de borrado se controla aparte con «Permitir borrar»."
             },
             "allow_delete": {
               "label": "Permitir eliminar",
@@ -2672,6 +2849,30 @@
                 "big5": "Big5 (chino tradicional)",
                 "shift_jis": "Shift-JIS (japonés)",
                 "windows-1252": "Windows-1252 / Latin-1"
+              }
+            },
+            "smb_workstation": {
+              "label": "Nombre de estación de trabajo",
+              "placeholder": "FILES-CLIENT",
+              "description": "Nombre de estación de trabajo NTLM que se envía al autenticarse. Algunos servidores Windows unidos a dominio lo restringen por cuenta; déjalo vacío para no enviarlo."
+            },
+            "sftp_multithread_upload": {
+              "label": "Cargas multiproceso",
+              "description": "Sube archivos grandes mediante varias conexiones SFTP a la vez. Requiere un servidor que acepte escrituras no secuenciales (OpenSSH sí); algunas pasarelas SFTP lo rechazan."
+            },
+            "s3_provider": {
+              "label": "Proveedor S3",
+              "description": "Firma del proveedor para las particularidades de S3 (estilo de direccionamiento, límites de copia, regiones). Auto mantiene la heurística del endpoint: vacío = AWS, con valor = S3 genérico.",
+              "options": {
+                "auto": "Auto (AWS por defecto / S3 genérico)",
+                "AWS": "Amazon Web Services",
+                "Minio": "MinIO",
+                "Autonomys": "Autonomys Auto Drive",
+                "Cellar": "Clever Cloud Cellar",
+                "Infomaniak": "Infomaniak Swiss Backup",
+                "Neon": "Neon Object Storage",
+                "RelAix": "RelAix.Storage",
+                "Other": "Otro compatible con S3"
               }
             }
           }
@@ -2706,14 +2907,25 @@
                 "gcs": "Google Cloud Storage",
                 "azblob": "Azure Blob Storage",
                 "obs": "OBS di Huawei",
-                "webdav": "WebDAV",
-                "ftp": "FTP",
-                "sftp": "SFTP",
-                "smb": "SMB / CIFS",
-                "sftp-native": "SFTP (nativo)",
                 "oss": "OSS di Alibaba",
                 "cos": "COS Tencent",
                 "qiniu": "Qiniu Kodo",
+                "r2": "Cloudflare R2",
+                "wasabi": "Wasabi",
+                "spaces": "DigitalOcean Spaces",
+                "scaleway": "Scaleway",
+                "idrive": "IDrive e2",
+                "us3": "UCloud US3",
+                "ecloud": "China Mobile EOS",
+                "nos": "Netease NOS",
+                "bos": "Baidu BOS",
+                "tos": "Volcengine TOS",
+                "ks3": "Kingsoft KS3",
+                "webdav": "WebDAV",
+                "ftp": "FTP",
+                "sftp": "SFTP",
+                "sftp-native": "SFTP (nativo)",
+                "smb": "SMB / CIFS",
                 "aliyun-drive": "Alibaba Drive",
                 "dropbox": "Dropbox",
                 "gdrive": "Google Drive",
@@ -2733,6 +2945,7 @@
                 "compress": "Compress",
                 "crypt": "Crypt",
                 "doi": "DOI",
+                "dosya": "dosya.dev",
                 "drime": "Drime",
                 "fichier": "1Fichier",
                 "filefabric": "Enterprise File Fabric",
@@ -2740,6 +2953,7 @@
                 "filen": "Filen",
                 "filescom": "Files.com",
                 "gofile": "Gofile",
+                "google photos": "Google Foto",
                 "hasher": "Hasher",
                 "hdfs": "HDFS",
                 "hidrive": "HiDrive",
@@ -2750,11 +2964,14 @@
                 "internetarchive": "Internet Archive",
                 "internxt": "Internxt",
                 "jottacloud": "Jottacloud",
+                "kdrive": "kDrive (Infomaniak)",
                 "linkbox": "Linkbox",
                 "mailru": "Mail.ru Cloud",
                 "mega": "Mega",
+                "memory": "Memoria (test)",
                 "netstorage": "Akamai NetStorage",
                 "opendrive": "OpenDrive",
+                "oracleobjectstorage": "Oracle Object Storage",
                 "pikpak": "PikPak",
                 "pixeldrain": "Pixeldrain",
                 "premiumizeme": "premiumize.me",
@@ -2771,32 +2988,18 @@
                 "tardigrade": "Tardigrade",
                 "ulozto": "Uloz.to",
                 "union": "Union",
-                "zoho": "Zoho WorkDrive",
-                "r2": "Cloudflare R2",
-                "wasabi": "Wasabi",
-                "spaces": "DigitalOcean Spaces",
-                "scaleway": "Scaleway",
-                "idrive": "IDrive e2",
-                "us3": "UCloud US3",
-                "ecloud": "China Mobile EOS",
-                "nos": "Netease NOS",
-                "bos": "Baidu BOS",
-                "tos": "Volcengine TOS",
-                "ks3": "Kingsoft KS3",
-                "google photos": "Google Foto",
-                "memory": "Memoria (test)",
-                "oracleobjectstorage": "Oracle Object Storage"
+                "zoho": "Zoho WorkDrive"
               },
               "description": "Scegliere un backend di archiviazione: i più comuni hanno un modulo dedicato; quelli generici riutilizzano i campi comuni e accettano opzioni extra in JSON."
             },
             "root": {
               "label": "Percorso radice",
               "placeholder": "/srv/share o ~/data",
-              "description": "Se impostato, tutte le operazioni restano confinate sotto questa radice."
+              "description": "Se impostato, tutte le operazioni restano confinate sotto questa radice. Vuoto o / usa la radice predefinita della connessione."
             },
             "lock_to_root": {
               "label": "Blocca nella radice",
-              "description": "Rifiuta qualsiasi percorso fuori dalla radice configurata."
+              "description": "Rifiuta qualsiasi percorso fuori dalla radice configurata. Ha effetto solo se è impostata una radice."
             },
             "config": {
               "label": "Opzioni avanzate (JSON)",
@@ -2842,7 +3045,7 @@
             },
             "endpoint": {
               "label": "Endpoint",
-              "description": "Indirizzo del servizio. Object storage/WebDAV: https://host; FTP: ftp(s)://host[:21]; SFTP: ssh://user@host[:22]; SMB: host[:445]; http: URL completo; hdfs: namenode:8020; netstorage/quatrix: nome host; azurefiles: URL di servizio opzionale. I provider compatibili S3 usano il loro endpoint S3: R2 https://<accountid>.r2.cloudflarestorage.com; Wasabi https://s3.<region>.wasabisys.com; Spaces https://<region>.digitaloceanspaces.com; Scaleway https://s3.<region>.scw.cloud; IDrive e2 endpoint dell'account; US3 https://s3-<region>.ufileos.com; China Mobile EOS https://eos-<region>-1.cmecloud.cn; Netease NOS https://s3.netease.com; BOS https://s3.<region>.bcebos.com; TOS https://tos-s3-<region>.volces.com; KS3 https://s3.<region>.ksyuncs.com."
+              "description": "Indirizzo del servizio. Object storage/WebDAV: https://host; FTP: ftp(s)://host[:21]; SFTP: ssh://user@host[:22]; SMB: host[:445]; http: URL completo; hdfs: namenode:8020; netstorage/quatrix: nome host; azurefiles: URL di servizio opzionale. I provider compatibili S3 usano il loro endpoint S3: R2 https://<accountid>.r2.cloudflarestorage.com; Wasabi https://s3.<region>.wasabisys.com; Spaces https://<region>.digitaloceanspaces.com; Scaleway https://s3.<region>.scw.cloud; IDrive e2 endpoint dell'account; US3 https://s3-<region>.ufileos.com; China Mobile EOS https://eos-<region>-1.cmecloud.cn; Netease NOS https://s3.netease.com; BOS https://s3.<region>.bcebos.com; TOS https://tos-s3-<region>.volces.com; KS3 https://s3.<region>.ksyuncs.com. S3: scegli prima il provider qui sotto e inserisci il suo endpoint S3 (vuoto per AWS)."
             },
             "share": {
               "label": "Condivisione",
@@ -2943,7 +3146,7 @@
             },
             "read_only": {
               "label": "Sola lettura",
-              "description": "Rifiuta ogni operazione di scrittura su questa connessione."
+              "description": "Rifiuta ogni operazione di scrittura su questa connessione. La protezione dalle cancellazioni è gestita a parte da «Consenti eliminazione»."
             },
             "allow_delete": {
               "label": "Consenti eliminazione",
@@ -2975,6 +3178,30 @@
                 "big5": "Big5 (cinese tradizionale)",
                 "shift_jis": "Shift-JIS (giapponese)",
                 "windows-1252": "Windows-1252 / Latin-1"
+              }
+            },
+            "smb_workstation": {
+              "label": "Nome workstation",
+              "placeholder": "FILES-CLIENT",
+              "description": "Nome workstation NTLM inviato durante l'autenticazione. Alcuni server Windows joinati al dominio lo vincolano per account; lascia vuoto per non inviarlo."
+            },
+            "sftp_multithread_upload": {
+              "label": "Upload multi-thread",
+              "description": "Carica file di grandi dimensioni su più connessioni SFTP contemporaneamente. Richiede un server che accetti scritture non sequenziali (OpenSSH sì); alcuni gateway SFTP lo rifiutano."
+            },
+            "s3_provider": {
+              "label": "Provider S3",
+              "description": "Firma del provider per le particolarità S3 (stile di indirizzamento, limiti di copia, regioni). Auto mantiene l'euristica dell'endpoint: vuoto = AWS, valorizzato = S3 generico.",
+              "options": {
+                "auto": "Auto (AWS predefinito / S3 generico)",
+                "AWS": "Amazon Web Services",
+                "Minio": "MinIO",
+                "Autonomys": "Autonomys Auto Drive",
+                "Cellar": "Clever Cloud Cellar",
+                "Infomaniak": "Infomaniak Swiss Backup",
+                "Neon": "Neon Object Storage",
+                "RelAix": "RelAix.Storage",
+                "Other": "Altro compatibile S3"
               }
             }
           }
@@ -3009,14 +3236,25 @@
                 "gcs": "Google Cloud Storage",
                 "azblob": "Azure Blob Storage",
                 "obs": "Huawei OBS",
-                "webdav": "WebDAV",
-                "ftp": "FTP",
-                "sftp": "SFTP",
-                "smb": "SMB / CIFS",
-                "sftp-native": "SFTP（ネイティブ）",
                 "oss": "Alibaba OSS",
                 "cos": "Tencent COS",
                 "qiniu": "Qiniu Kodo",
+                "r2": "Cloudflare R2",
+                "wasabi": "Wasabi",
+                "spaces": "DigitalOcean Spaces",
+                "scaleway": "Scaleway",
+                "idrive": "IDrive e2",
+                "us3": "UCloud US3",
+                "ecloud": "China Mobile EOS",
+                "nos": "Netease NOS",
+                "bos": "Baidu BOS",
+                "tos": "Volcengine TOS",
+                "ks3": "Kingsoft KS3",
+                "webdav": "WebDAV",
+                "ftp": "FTP",
+                "sftp": "SFTP",
+                "sftp-native": "SFTP（ネイティブ）",
+                "smb": "SMB / CIFS",
                 "aliyun-drive": "Alibaba Drive",
                 "dropbox": "Dropbox",
                 "gdrive": "Google Drive",
@@ -3036,6 +3274,7 @@
                 "compress": "Compress",
                 "crypt": "Crypt",
                 "doi": "DOI",
+                "dosya": "dosya.dev",
                 "drime": "Drime",
                 "fichier": "1Fichier",
                 "filefabric": "Enterprise File Fabric",
@@ -3043,6 +3282,7 @@
                 "filen": "Filen",
                 "filescom": "Files.com",
                 "gofile": "Gofile",
+                "google photos": "Google フォト",
                 "hasher": "Hasher",
                 "hdfs": "HDFS",
                 "hidrive": "HiDrive",
@@ -3053,11 +3293,14 @@
                 "internetarchive": "Internet Archive",
                 "internxt": "Internxt",
                 "jottacloud": "Jottacloud",
+                "kdrive": "kDrive (Infomaniak)",
                 "linkbox": "Linkbox",
                 "mailru": "Mail.ru Cloud",
                 "mega": "Mega",
+                "memory": "メモリ（テスト用）",
                 "netstorage": "Akamai NetStorage",
                 "opendrive": "OpenDrive",
+                "oracleobjectstorage": "Oracle オブジェクトストレージ",
                 "pikpak": "PikPak",
                 "pixeldrain": "Pixeldrain",
                 "premiumizeme": "premiumize.me",
@@ -3074,32 +3317,18 @@
                 "tardigrade": "Tardigrade",
                 "ulozto": "Uloz.to",
                 "union": "Union",
-                "zoho": "Zoho WorkDrive",
-                "r2": "Cloudflare R2",
-                "wasabi": "Wasabi",
-                "spaces": "DigitalOcean Spaces",
-                "scaleway": "Scaleway",
-                "idrive": "IDrive e2",
-                "us3": "UCloud US3",
-                "ecloud": "China Mobile EOS",
-                "nos": "Netease NOS",
-                "bos": "Baidu BOS",
-                "tos": "Volcengine TOS",
-                "ks3": "Kingsoft KS3",
-                "google photos": "Google フォト",
-                "memory": "メモリ（テスト用）",
-                "oracleobjectstorage": "Oracle オブジェクトストレージ"
+                "zoho": "Zoho WorkDrive"
               },
               "description": "ストレージバックエンドを選択します。主要なバックエンドには専用フォームがあり、汎用バックエンドは共通フィールドを再利用し、追加オプションは JSON で設定します。"
             },
             "root": {
               "label": "ルートパス",
               "placeholder": "/srv/share または ~/data",
-              "description": "設定すると、すべての操作がこのルート配下に制限されます。"
+              "description": "設定すると、すべての操作がこのルート配下に制限されます。 空欄または / は接続の既定ルートを使います。"
             },
             "lock_to_root": {
               "label": "ルート内に制限",
-              "description": "設定されたルート外のパスを拒否します。"
+              "description": "設定されたルート外のパスを拒否します。 ルートを設定した場合のみ有効です。"
             },
             "config": {
               "label": "詳細オプション（JSON）",
@@ -3145,7 +3374,7 @@
             },
             "endpoint": {
               "label": "エンドポイント",
-              "description": "サービスアドレス。オブジェクトストレージ/WebDAV：https://host、FTP：ftp(s)://host[:21]、SFTP：ssh://user@host[:22]、SMB：host[:445]、http：完全な URL、hdfs：namenode:8020、netstorage/quatrix：ホスト名、azurefiles：任意のサービス URL。 S3 互換ベンダーは各社の S3 エンドポイントを指定：R2 https://<accountid>.r2.cloudflarestorage.com、Wasabi https://s3.<region>.wasabisys.com、Spaces https://<region>.digitaloceanspaces.com、Scaleway https://s3.<region>.scw.cloud、IDrive e2 はアカウント固有エンドポイント、US3 https://s3-<region>.ufileos.com、China Mobile EOS https://eos-<region>-1.cmecloud.cn、Netease NOS https://s3.netease.com、BOS https://s3.<region>.bcebos.com、TOS https://tos-s3-<region>.volces.com、KS3 https://s3.<region>.ksyuncs.com。"
+              "description": "サービスアドレス。オブジェクトストレージ/WebDAV：https://host、FTP：ftp(s)://host[:21]、SFTP：ssh://user@host[:22]、SMB：host[:445]、http：完全な URL、hdfs：namenode:8020、netstorage/quatrix：ホスト名、azurefiles：任意のサービス URL。 S3 互換ベンダーは各社の S3 エンドポイントを指定：R2 https://<accountid>.r2.cloudflarestorage.com、Wasabi https://s3.<region>.wasabisys.com、Spaces https://<region>.digitaloceanspaces.com、Scaleway https://s3.<region>.scw.cloud、IDrive e2 はアカウント固有エンドポイント、US3 https://s3-<region>.ufileos.com、China Mobile EOS https://eos-<region>-1.cmecloud.cn、Netease NOS https://s3.netease.com、BOS https://s3.<region>.bcebos.com、TOS https://tos-s3-<region>.volces.com、KS3 https://s3.<region>.ksyuncs.com。 S3: 先に下のプロバイダーを選び、そのベンダーの S3 エンドポイントを入力します（AWS は空欄可）。"
             },
             "share": {
               "label": "共有名",
@@ -3246,7 +3475,7 @@
             },
             "read_only": {
               "label": "読み取り専用",
-              "description": "この接続でのすべての書き込み操作を拒否します。"
+              "description": "この接続でのすべての書き込み操作を拒否します。 削除の保護は「削除を許可」で別途制御します。"
             },
             "allow_delete": {
               "label": "削除を許可",
@@ -3278,6 +3507,30 @@
                 "big5": "Big5（繁体字中国語）",
                 "shift_jis": "Shift-JIS（日本語）",
                 "windows-1252": "Windows-1252 / Latin-1"
+              }
+            },
+            "smb_workstation": {
+              "label": "ワークステーション名",
+              "placeholder": "FILES-CLIENT",
+              "description": "認証時に送信する NTLM ワークステーション名。ドメイン参加 Windows サーバーがアカウント単位で制限する場合があります。空欄なら送信しません。"
+            },
+            "sftp_multithread_upload": {
+              "label": "マルチスレッドアップロード",
+              "description": "大きなファイルを複数の SFTP 接続で同時にアップロードします。非シーケンシャル書き込みを許可するサーバーが必要です（OpenSSH は対応）。一部の SFTP ゲートウェイでは拒否されます。"
+            },
+            "s3_provider": {
+              "label": "S3 プロバイダー",
+              "description": "ベンダー固有の S3 挙動（アドレス方式、コピー上限、リージョン）に使う署名。自動: エンドポイント空 = AWS、入力あり = 汎用 S3。",
+              "options": {
+                "auto": "自動（AWS 既定 / 汎用 S3）",
+                "AWS": "Amazon Web Services",
+                "Minio": "MinIO",
+                "Autonomys": "Autonomys Auto Drive",
+                "Cellar": "Clever Cloud Cellar",
+                "Infomaniak": "Infomaniak Swiss Backup",
+                "Neon": "Neon Object Storage",
+                "RelAix": "RelAix.Storage",
+                "Other": "その他の S3 互換"
               }
             }
           }
@@ -3312,14 +3565,25 @@
                 "gcs": "Google Cloud Storage",
                 "azblob": "Azure Blob Storage",
                 "obs": "OBS da Huawei",
-                "webdav": "WebDAV",
-                "ftp": "FTP",
-                "sftp": "SFTP",
-                "smb": "SMB / CIFS",
-                "sftp-native": "SFTP (nativo)",
                 "oss": "OSS da Alibaba",
                 "cos": "COS da Tencent",
                 "qiniu": "Qiniu Kodo",
+                "r2": "Cloudflare R2",
+                "wasabi": "Wasabi",
+                "spaces": "DigitalOcean Spaces",
+                "scaleway": "Scaleway",
+                "idrive": "IDrive e2",
+                "us3": "UCloud US3",
+                "ecloud": "China Mobile EOS",
+                "nos": "Netease NOS",
+                "bos": "Baidu BOS",
+                "tos": "Volcengine TOS",
+                "ks3": "Kingsoft KS3",
+                "webdav": "WebDAV",
+                "ftp": "FTP",
+                "sftp": "SFTP",
+                "sftp-native": "SFTP (nativo)",
+                "smb": "SMB / CIFS",
                 "aliyun-drive": "Alibaba Drive",
                 "dropbox": "Dropbox",
                 "gdrive": "Google Drive",
@@ -3339,6 +3603,7 @@
                 "compress": "Compress",
                 "crypt": "Crypt",
                 "doi": "DOI",
+                "dosya": "dosya.dev",
                 "drime": "Drime",
                 "fichier": "1Fichier",
                 "filefabric": "Enterprise File Fabric",
@@ -3346,6 +3611,7 @@
                 "filen": "Filen",
                 "filescom": "Files.com",
                 "gofile": "Gofile",
+                "google photos": "Google Fotos",
                 "hasher": "Hasher",
                 "hdfs": "HDFS",
                 "hidrive": "HiDrive",
@@ -3356,11 +3622,14 @@
                 "internetarchive": "Internet Archive",
                 "internxt": "Internxt",
                 "jottacloud": "Jottacloud",
+                "kdrive": "kDrive (Infomaniak)",
                 "linkbox": "Linkbox",
                 "mailru": "Mail.ru Cloud",
                 "mega": "Mega",
+                "memory": "Memória (testes)",
                 "netstorage": "Akamai NetStorage",
                 "opendrive": "OpenDrive",
+                "oracleobjectstorage": "Armazenamento de objetos da Oracle",
                 "pikpak": "PikPak",
                 "pixeldrain": "Pixeldrain",
                 "premiumizeme": "premiumize.me",
@@ -3377,32 +3646,18 @@
                 "tardigrade": "Tardigrade",
                 "ulozto": "Uloz.to",
                 "union": "Union",
-                "zoho": "Zoho WorkDrive",
-                "r2": "Cloudflare R2",
-                "wasabi": "Wasabi",
-                "spaces": "DigitalOcean Spaces",
-                "scaleway": "Scaleway",
-                "idrive": "IDrive e2",
-                "us3": "UCloud US3",
-                "ecloud": "China Mobile EOS",
-                "nos": "Netease NOS",
-                "bos": "Baidu BOS",
-                "tos": "Volcengine TOS",
-                "ks3": "Kingsoft KS3",
-                "google photos": "Google Fotos",
-                "memory": "Memória (testes)",
-                "oracleobjectstorage": "Armazenamento de objetos da Oracle"
+                "zoho": "Zoho WorkDrive"
               },
               "description": "Escolha um backend de armazenamento: os mais comuns têm formulário próprio; os genéricos reutilizam os campos comuns e aceitam opções extras em JSON."
             },
             "root": {
               "label": "Caminho raiz",
               "placeholder": "/srv/share ou ~/data",
-              "description": "Se definida, todas as operações ficam confinadas sob esta raiz."
+              "description": "Se definida, todas as operações ficam confinadas sob esta raiz. Vazio ou / usa a raiz padrão da conexão."
             },
             "lock_to_root": {
               "label": "Restringir à raiz",
-              "description": "Rejeita qualquer caminho fora da raiz configurada."
+              "description": "Rejeita qualquer caminho fora da raiz configurada. Só tem efeito quando uma raiz é definida."
             },
             "config": {
               "label": "Opções avançadas (JSON)",
@@ -3448,7 +3703,7 @@
             },
             "endpoint": {
               "label": "Endpoint",
-              "description": "Endereço do serviço. Armazenamento de objetos/WebDAV: https://host; FTP: ftp(s)://host[:21]; SFTP: ssh://user@host[:22]; SMB: host[:445]; http: URL completa; hdfs: namenode:8020; netstorage/quatrix: nome do host; azurefiles: URL de serviço opcional. Provedores compatíveis com S3 usam o endpoint S3 deles: R2 https://<accountid>.r2.cloudflarestorage.com; Wasabi https://s3.<region>.wasabisys.com; Spaces https://<region>.digitaloceanspaces.com; Scaleway https://s3.<region>.scw.cloud; IDrive e2 endpoint da conta; US3 https://s3-<region>.ufileos.com; China Mobile EOS https://eos-<region>-1.cmecloud.cn; Netease NOS https://s3.netease.com; BOS https://s3.<region>.bcebos.com; TOS https://tos-s3-<region>.volces.com; KS3 https://s3.<region>.ksyuncs.com."
+              "description": "Endereço do serviço. Armazenamento de objetos/WebDAV: https://host; FTP: ftp(s)://host[:21]; SFTP: ssh://user@host[:22]; SMB: host[:445]; http: URL completa; hdfs: namenode:8020; netstorage/quatrix: nome do host; azurefiles: URL de serviço opcional. Provedores compatíveis com S3 usam o endpoint S3 deles: R2 https://<accountid>.r2.cloudflarestorage.com; Wasabi https://s3.<region>.wasabisys.com; Spaces https://<region>.digitaloceanspaces.com; Scaleway https://s3.<region>.scw.cloud; IDrive e2 endpoint da conta; US3 https://s3-<region>.ufileos.com; China Mobile EOS https://eos-<region>-1.cmecloud.cn; Netease NOS https://s3.netease.com; BOS https://s3.<region>.bcebos.com; TOS https://tos-s3-<region>.volces.com; KS3 https://s3.<region>.ksyuncs.com. S3: escolha primeiro o provedor abaixo e informe o endpoint S3 do fornecedor (vazio para AWS)."
             },
             "share": {
               "label": "Compartilhamento",
@@ -3549,7 +3804,7 @@
             },
             "read_only": {
               "label": "Somente leitura",
-              "description": "Rejeita toda operação de gravação nesta conexão."
+              "description": "Rejeita toda operação de gravação nesta conexão. A proteção contra exclusão é controlada separadamente por «Permitir excluir»."
             },
             "allow_delete": {
               "label": "Permitir exclusão",
@@ -3581,6 +3836,30 @@
                 "big5": "Big5 (chinês tradicional)",
                 "shift_jis": "Shift-JIS (japonês)",
                 "windows-1252": "Windows-1252 / Latin-1"
+              }
+            },
+            "smb_workstation": {
+              "label": "Nome da estação de trabalho",
+              "placeholder": "FILES-CLIENT",
+              "description": "Nome da estação de trabalho NTLM enviado na autenticação. Alguns servidores Windows ingressados no domínio o restringem por conta; deixe vazio para não enviar."
+            },
+            "sftp_multithread_upload": {
+              "label": "Uploads multithread",
+              "description": "Envia arquivos grandes por várias conexões SFTP ao mesmo tempo. Exige um servidor que aceite gravações não sequenciais (o OpenSSH aceita); alguns gateways SFTP recusam."
+            },
+            "s3_provider": {
+              "label": "Provedor S3",
+              "description": "Assinatura do provedor para particularidades do S3 (estilo de endereçamento, limites de cópia, regiões). Auto mantém a heurística do endpoint: vazio = AWS, preenchido = S3 genérico.",
+              "options": {
+                "auto": "Auto (AWS padrão / S3 genérico)",
+                "AWS": "Amazon Web Services",
+                "Minio": "MinIO",
+                "Autonomys": "Autonomys Auto Drive",
+                "Cellar": "Clever Cloud Cellar",
+                "Infomaniak": "Infomaniak Swiss Backup",
+                "Neon": "Neon Object Storage",
+                "RelAix": "RelAix.Storage",
+                "Other": "Outro compatível com S3"
               }
             }
           }

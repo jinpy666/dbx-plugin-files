@@ -76,3 +76,25 @@
   插件在栏位切换首拉报「连接未注册」时自动调用它完成按需 connect 并重试
   一次；旧宿主缺方法或宿主 connect 失败时回退原连接 + 友好文案。建议 3
   （切换时序契约）仍值得收敛，可省掉该自愈往返。
+
+## F-6 协议下拉缺分组/搜索，连接表单缺字段分段
+
+- **现象**：files 插件的连接表单是「一个 `select` 承载全部协议」的形态，当前
+  87 个协议平铺在一个宿主原生下拉里；字段也只能按 manifest 数组顺序线性
+  渲染（`PluginConnectionFields.vue` 的 `visibleFields`），没有分组或折叠。
+  插件侧已经用 `visible_when` 把每次可见字段压到 8–16 个，但协议选择本身
+  仍是长列表。
+- **影响**：新用户在一个 87 项下拉里找「WebDAV/SFTP/S3」需要滚动；移动端
+  更明显。字段虽然按协议显隐，但「地址 / 凭据 / 高级」的分段只能靠顺序与
+  文案暗示。
+- **建议**：
+  1. `select` 的 option 增加可选 `group` 字段（如
+     `{ "label": "WebDAV", "value": "webdav", "group": "网络文件系统" }`），
+     宿主渲染为 `optgroup`；`options_action` 动态选项同样透传 `group`。
+  2. 协议选择器支持类型过滤/搜索（combobox），或在 `optgroup` 上支持折叠。
+  3. `formField` 增加可选 `section`（字符串）或 `advanced: true`，宿主按
+     section 渲染小标题/折叠区；插件即可把 `config` JSON、超时、
+     `lock_to_root` 收进「高级」区，而无需依赖 `all_of` 条件组合去实现
+     渐进披露（老宿主 schema 不认识 `all_of`，见 F-2）。
+- **兼容性**：以上均为可选字段；旧插件 manifest 不携带时行为不变。
+- **状态**：未修复（2026-12-04 提出；files 连接表单优化轮）。

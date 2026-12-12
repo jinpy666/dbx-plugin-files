@@ -132,7 +132,7 @@ import { validateFileName } from "./lib/fileName";
 import { runBatchTasks } from "./lib/batchRunner";
 import { createChunkHoldback, createListStreamBrowse, ListStreamPartialError, type ListStreamAck, type ListStreamBrowse, type ListStreamChunk, type ListStreamResult } from "./lib/listStream";
 
-type ConfirmKind = "delete" | "purge" | "newFolder" | "newFile" | "rename" | "copy" | "move" | "extract" | "compress" | "overwrite" | "check" | "cleanup" | "copyurl";
+type ConfirmKind = "delete" | "purge" | "newFolder" | "newFile" | "rename" | "copy" | "move" | "extract" | "compress" | "overwrite" | "check" | "cleanup" | "copyurl" | "indexDir";
 type PaneSide = "left" | "right";
 type MenuAction =
   | "open" | "preview" | "download" | "rename" | "delete" | "copyPath" | "copyName"
@@ -140,7 +140,7 @@ type MenuAction =
   | "entryInfo"
   | "syncDir" | "copyDir" | "copy" | "move" | "extract" | "archiveContents" | "compress"
   // 对标 rclone-dashboard：目录体积统计（files/size）与公开链接（files/publicLink）
-  | "computeSize" | "copyPublicLink" | "copyPublicLinkExpiring"
+  | "computeSize" | "copyPublicLink" | "copyPublicLinkExpiring" | "copyPublicLinkHeaders"
   // POSIX 权限修改（files/chmod，issue #97，仅 SFTP）
   | "chmod"
   // rclone 深度能力：SUM 校验文件 / 清理空目录 / 目录内容比对（files/check）
@@ -150,6 +150,8 @@ type MenuAction =
   | "bisyncDir"
   // rclone URL 导入（operations/copyurl）
   | "copyurl"
+  // 静态目录清单（rclone v1.76 operations/index）
+  | "indexDir"
   // 本地挂载（docs/MOUNT.zh-CN.md M1）：rclone mount 优先，WebDAV 网关兜底
   | "mountLocal"
   // 本机共享（对标 rclone serve 家族）：远端目录经回环 HTTP/WebDAV 分享
@@ -776,6 +778,8 @@ const confirmFieldSpec = computed(() => {
       return { label: t("compressTargetLabel"), placeholder: t("pathPlaceholder"), browse: true, mode: "file" as const, hint: t("compressSuffixHint") };
     case "copyurl":
       return { label: t("copyurlUrlLabel"), placeholder: "https://…", hint: t("copyurlFilenameHint") };
+    case "indexDir":
+      return { label: t("indexDirNameLabel"), placeholder: "index.html", hint: t("indexDirNameHint") };
     default:
       return null;
   }
@@ -786,6 +790,8 @@ const confirmInputBlocked = computed(() => {
   const draft = confirmDraft.value.trim();
   if (!draft) return true;
   if (confirmKind.value === "compress" && !/\.(?:tar\.gz|tgz|tar|zip)$/i.test(draft)) return true;
+  // 静态清单文件名：裸文件名，不允许路径分隔符或隐藏文件名。
+  if (confirmKind.value === "indexDir" && (draft.includes("/") || draft.includes("\\") || draft.startsWith("."))) return true;
   return false;
 });
 /** 行内警告：压缩后缀非法实时提示；其余沿用提交期的文件名校验文案。 */
@@ -2761,6 +2767,17 @@ async function onConfirm() {
         showNotice(t("cleanupDone"));
         break;
       }
+      case "indexDir": {
+        const entry = confirmTarget.value.entry;
+        if (!entry) return;
+        const indexName = confirmDraft.value.trim() || "index.html";
+        await invokeConfirmed<{ success: boolean; index: string }>("files/index", {
+          path: entry.path,
+          indexName,
+        });
+        showNotice({ key: "indexDirDone", values: { path: entry.path } });
+        break;
+      }
       case "copyurl": {
         const entry = confirmTarget.value.entry;
         const url = confirmDraft.value.trim();
@@ -4566,6 +4583,15 @@ function menuAction(action: MenuAction) {
     case "bisyncDir":
       startDirJob("bisync", entry, side);
       break;
+    case "indexDir":
+      openConfirm("indexDir", {
+        title: { key: "indexDirTitle", values: { path: baseName(entry.path) || entry.path } },
+        body: { key: "indexDirBody" },
+        target: { entry },
+        draft: "index.html",
+        side,
+      });
+      break;
     case "copyurl":
       openConfirm("copyurl", {
         title: { key: "copyurlTitle", values: { path: baseName(entry.path) || entry.path } },
@@ -4602,6 +4628,9 @@ function menuAction(action: MenuAction) {
       break;
     case "copyPublicLinkExpiring":
       void copyPublicLink(entry, side, true);
+      break;
+    case "copyPublicLinkHeaders":
+      void copyPublicLink(entry, side, true, true);
       break;
     case "entryInfo":
       void openEntryInfo(entry, side);
@@ -4723,6 +4752,8 @@ async function runRmdirs(entry: FileEntry, side: PaneSide) {
  * 为真；提交走 files/chmod（mode 为八进制字符串，与 ssh 插件同形）。 */
 const chmodOpen = ref(false);
 const chmodEntry = ref<FileEntry | null>(null);
+/** 多选时一次改整批（右键点中的条目须在选区内，否则只改该条）。 */
+const chmodTargets = ref<FileEntry[]>([]);
 const chmodSide = ref<PaneSide>("left");
 const chmodMode = ref("0644");
 const chmodSaving = ref(false);
@@ -4731,7 +4762,11 @@ const chmodError = ref("");
 const chmodModeValid = computed(() => isValidChmodMode(chmodMode.value));
 
 function openChmod(entry: FileEntry, side: PaneSide) {
+  const selected = pickSideEntries(side, contextMenu.value?.selection ?? []);
+  const inSelection = selected.some((item) => item.path === entry.path && item.kind === entry.kind);
+  const targets = inSelection && selected.length > 1 ? selected : [entry];
   chmodEntry.value = entry;
+  chmodTargets.value = targets;
   chmodSide.value = side;
   chmodMode.value = defaultChmodMode(entry.kind === "directory" ? "directory" : "file");
   chmodError.value = "";
@@ -4740,17 +4775,28 @@ function openChmod(entry: FileEntry, side: PaneSide) {
 
 async function applyChmod() {
   const entry = chmodEntry.value;
-  if (!entry || !chmodModeValid.value || chmodSaving.value) return;
+  const targets = chmodTargets.value.length ? chmodTargets.value : entry ? [entry] : [];
+  if (!entry || !targets.length || !chmodModeValid.value || chmodSaving.value) return;
   chmodSaving.value = true;
   chmodError.value = "";
   try {
-    await call("files/chmod", {
-      connectionId: sideConnectionId(chmodSide.value) ?? connectionId.value,
-      path: entry.path,
-      mode: chmodMode.value.trim(),
-    });
+    const failures: string[] = [];
+    for (const target of targets) {
+      try {
+        await call("files/chmod", {
+          connectionId: sideConnectionId(chmodSide.value) ?? connectionId.value,
+          path: target.path,
+          mode: chmodMode.value.trim(),
+        });
+      } catch (cause) {
+        failures.push(`${target.path}: ${errorMessage(cause)}`);
+      }
+    }
+    if (failures.length) throw new Error(failures.join("\n"));
     chmodOpen.value = false;
-    showNotice(t("chmodSaved", { path: entry.path }));
+    showNotice(targets.length > 1
+      ? t("chmodSavedMany", { count: targets.length })
+      : t("chmodSaved", { path: entry.path }));
     if (chmodSide.value === "right") await refreshRightDirectory();
     else await refreshDirectory();
   } catch (cause) {
@@ -4765,7 +4811,7 @@ async function applyChmod() {
 /** 公开链接：presign 能力门控（菜单项仅在 capabilities.presign 时出现）。
  * `askExpiry` 时弹输入框要过期时长（如 1h / 24h / 7d，空 = 后端默认），
  * 走 files/publicLink 的 expire 透传（issue #98）。 */
-async function copyPublicLink(entry: FileEntry, side: PaneSide, askExpiry = false) {
+async function copyPublicLink(entry: FileEntry, side: PaneSide, askExpiry = false, askHeaders = false) {
   try {
     let expire_secs: number | undefined;
     if (askExpiry) {
@@ -4782,10 +4828,27 @@ async function copyPublicLink(entry: FileEntry, side: PaneSide, askExpiry = fals
         expire_secs = Number(match[1]) * unit_secs;
       }
     }
+    // rclone v1.76 s3 `link`: signed response-header overrides. The only
+    // one with real user value here is the download file name; the URL is
+    // generated with it baked in, so it cannot be edited afterwards.
+    const options: Record<string, string> = {};
+    if (askHeaders && capabilities.value?.scheme !== "s3") {
+      // rclone only signs response-header overrides on the s3 backend
+      // (backend/command link); GCS/Azure presign has no equivalent.
+      showError({ key: "publicLinkHeadersUnsupported" });
+      return;
+    }
+    if (askHeaders) {
+      const raw = window.prompt(t("publicLinkFilenamePrompt"), entry.name);
+      if (raw === null) return; // cancelled
+      const filename = raw.trim().replace(/["\\]/g, "");
+      if (filename) options.contentDisposition = `attachment; filename="${filename}"`;
+    }
     const result = await call<{ url: string }>("files/publicLink", {
       path: entry.path,
       connectionId: sideConnectionId(side) ?? connectionId.value,
       ...(expire_secs !== undefined ? { expireSecs: expire_secs } : {}),
+      ...(Object.keys(options).length ? { options } : {}),
     });
     await writeClipboardText(result.url, t("copiedPublicLink"));
   } catch (cause) {
@@ -6050,6 +6113,7 @@ onBeforeUnmount(() => {
         <button v-if="contextMenu.entry.kind === 'directory' && canWrite" role="menuitem" @click="menuAction('copyDir')"><FolderSymlink /> {{ t("transferKind.copyDir") }}…</button>
         <button v-if="contextMenu.entry.kind === 'directory' && canWrite" role="menuitem" @click="menuAction('bisyncDir')"><ArrowRightLeft /> {{ t("bisyncMenu") }}…</button>
         <button v-if="contextMenu.entry.kind === 'directory' && canWrite" role="menuitem" @click="menuAction('copyurl')"><Link /> {{ t("copyurlMenu") }}</button>
+        <button v-if="contextMenu.entry.kind === 'directory' && canWrite" role="menuitem" @click="menuAction('indexDir')"><FileText /> {{ t("indexDirMenu") }}</button>
         <hr />
         <button v-if="contextMenu.entry.kind === 'directory' && canWrite" role="menuitem" @click="menuAction('rmdirs')"><FolderMinus /> {{ t("rmdirsMenu") }}</button>
         <button v-if="canUseMount && contextMenu.entry.kind === 'directory'" role="menuitem" @click="menuAction('mountLocal')"><HardDrive /> {{ t("mountToLocal") }}</button>
@@ -6062,6 +6126,7 @@ onBeforeUnmount(() => {
         <button role="menuitem" @click="menuAction('copyName')"><FileText /> {{ t("copyName") }}</button>
         <button v-if="capabilities?.presign" role="menuitem" @click="menuAction('copyPublicLink')"><Link /> {{ t("copyPublicLink") }}</button>
         <button v-if="capabilities?.presign" role="menuitem" @click="menuAction('copyPublicLinkExpiring')"><Link /> {{ t("copyPublicLinkExpiring") }}</button>
+        <button v-if="capabilities?.presign && capabilities?.scheme === 's3' && contextMenu.entry.kind === 'file'" role="menuitem" @click="menuAction('copyPublicLinkHeaders')"><Link /> {{ t("copyPublicLinkHeaders") }}</button>
         <button v-if="capabilities?.chmod && canWrite" role="menuitem" @click="menuAction('chmod')"><ShieldCheck /> {{ t("chmodMenu") }}</button>
       </template>
     </div>
@@ -6168,7 +6233,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog
       :open="chmodOpen"
       :title="t('chmodTitle')"
-      :body="t('chmodBody', { path: chmodEntry?.path ?? '' })"
+      :body="chmodTargets.length > 1 ? t('chmodBodyMany', { count: chmodTargets.length }) : t('chmodBody', { path: chmodEntry?.path ?? '' })"
       :confirm-label="t('chmodApply')"
       :cancel-label="t('cancel')"
       :busy="chmodSaving"
