@@ -61,9 +61,11 @@ const emit = defineEmits<{
   (event: "toggle-favorite"): void;
   /** 断连 pill 点击重连：App 走与错误横幅重试相同的 reopen + 重载链路。 */
   (event: "reconnect"): void;
-  /** issue #109：视图切换与平铺图标尺寸（App 落 prefs 后回写 props）。 */
+  /** issue #109：视图切换与平铺图标尺寸（App 落 prefs 后回写 props）。
+   *  set-icon-size = 拖动中预览；commit-icon-size = 松手，App 此时才持久化。 */
   (event: "set-view-mode", mode: ViewMode): void;
   (event: "set-icon-size", size: number): void;
+  (event: "commit-icon-size", size: number): void;
 }>();
 
 function t(key: string, values?: Record<string, string | number>) {
@@ -200,9 +202,21 @@ function chooseViewMode(mode: ViewMode) {
   emit("set-view-mode", mode);
 }
 
-function onIconSizeInput(event: Event) {
+function readIconSize(event: Event): number | undefined {
   const value = Number((event.target as HTMLInputElement).value);
-  if (Number.isFinite(value)) emit("set-icon-size", value);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+// 拖动中（input）只预览，松手（change）才提交：一次拖拽几十个 input 事件，
+// 不该逐个落盘。
+function onIconSizeInput(event: Event) {
+  const value = readIconSize(event);
+  if (value !== undefined) emit("set-icon-size", value);
+}
+
+function onIconSizeChange(event: Event) {
+  const value = readIconSize(event);
+  if (value !== undefined) emit("commit-icon-size", value);
 }
 
 // 点击菜单外关闭（捕获阶段，避免菜单项 click 前菜单已被卸载）。
@@ -282,6 +296,7 @@ const statsDockOpen = computed(() => props.dockOpen && props.dockTab === "stats"
               :disabled="viewMode !== 'grid'"
               :aria-label="t('iconSize')"
               @input="onIconSizeInput"
+              @change="onIconSizeChange"
             />
           </label>
         </div>

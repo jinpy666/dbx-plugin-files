@@ -141,7 +141,9 @@ button.wb-session-reconnect:focus-visible { outline: 2px solid var(--destructive
 .wb-file-row:hover .wb-file-name svg.wb-fi-audio { color: var(--warning); }
 .wb-file-row:hover .wb-file-name svg.wb-fi-code { color: var(--icon-blue); }
 .wb-file-row:hover .wb-file-name svg.wb-fi-archive { color: var(--success); }
-/* issue #109：大图标平铺 tile（虚拟化仍由 JS 按行切片，CSS 只负责外观）。 */
+/* issue #109：大图标平铺 tile（虚拟化仍由 JS 按行切片，CSS 只负责外观）。
+   .wb-file-tile 的内边距/间距与 .wb-tile-name/.wb-tile-meta 的行高决定 tile
+   高度，改这里必须同步 FileTable.vue 的 TILE_CHROME_HEIGHT。 */
 .wb-file-tile { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px 6px; border-radius: 6px; cursor: default; user-select: none; pointer-events: auto; overflow: hidden; }
 .wb-file-tile:hover { background: color-mix(in srgb, var(--accent) 55%, transparent); }
 .wb-file-tile.is-selected { background: color-mix(in srgb, var(--primary) 22%, transparent); }
@@ -165,7 +167,7 @@ button.wb-session-reconnect:focus-visible { outline: 2px solid var(--destructive
 .wb-file-tile:hover .wb-tile-icon svg.wb-fi-code { color: var(--icon-blue); }
 .wb-file-tile:hover .wb-tile-icon svg.wb-fi-archive { color: var(--success); }
 .wb-tile-name { width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; text-align: center; font-size: 12px; line-height: 1.25; color: var(--foreground); }
-.wb-tile-meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 10px; }
+.wb-tile-meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 10px; line-height: 14px; }
 .wb-file-tile-skeleton { pointer-events: none; }
 .wb-file-tile-skeleton .wb-skeleton-tile-icon { width: 40px; height: 40px; border-radius: 6px; }
 .wb-file-tile-skeleton .wb-skeleton-tile-name { width: 60%; height: 10px; }
@@ -722,6 +724,7 @@ body.wb-side-resizing { cursor: col-resize; user-select: none; -webkit-user-sele
 .wb-view-size { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border); margin-top: 4px; padding: 6px 4px 2px; color: var(--muted-foreground); font-size: 11px; }
 .wb-view-size-input { flex: 1 1 auto; min-width: 0; accent-color: var(--primary); }
 .wb-view-size-input:disabled { opacity: 0.45; }
+.wb-view-size > span { white-space: nowrap; }
 .wb-settings-hint { margin: 6px 0 0; color: var(--muted-foreground); font-size: 11px; }
 .wb-check-summary.is-ok { color: var(--success); }
 .wb-check-summary.is-diff { color: var(--warning); }

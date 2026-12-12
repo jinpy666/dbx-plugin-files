@@ -131,8 +131,15 @@ describe("FileToolbar view options (issue #109)", () => {
     await wrapper.find(".wb-view-toggle").trigger("click");
     const slider = wrapper.find(".wb-view-size-input");
     expect((slider.element as HTMLInputElement).value).toBe("64");
-    await slider.setValue("80");
+    // 拖动中的一个 input 事件（setValue 会连触发 change，不像真实拖拽）：
+    // 只预览、不提交——一次拖拽几十个 input 事件不该逐个落盘。
+    (slider.element as HTMLInputElement).value = "80";
+    await slider.trigger("input");
     expect(wrapper.emitted("set-icon-size")?.at(-1)).toEqual([80]);
+    expect(wrapper.emitted("commit-icon-size")).toBeUndefined();
+    // 松手（change）才提交。
+    await slider.trigger("change");
+    expect(wrapper.emitted("commit-icon-size")?.at(-1)).toEqual([80]);
     wrapper.unmount();
   });
 

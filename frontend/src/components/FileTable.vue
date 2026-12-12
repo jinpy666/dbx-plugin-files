@@ -88,11 +88,16 @@ function onScroll() {
 }
 
 // ---- 平铺视图几何（issue #109）--------------------------------------------
-// tile 高度 = 图标 + 两行文件名/大小；宽度按图标尺寸增长但保底 72px，
+// tile 高度 = 图标 + TILE_CHROME_HEIGHT；宽度按图标尺寸增长但保底 72px，
 // 保证双栏窄视口下仍能放下文件名。列数随容器宽度变化，虚拟化仍按行切片。
 const isGrid = computed(() => props.viewMode === "grid");
 const tileWidth = computed(() => Math.max(72, (props.iconSize ?? 56) + 48));
-const tileHeight = computed(() => (props.iconSize ?? 56) + 56);
+// tile 除图标外的固定占位，必须与 style.css 保持一致（改任一侧都要同步另一侧）：
+// .wb-file-tile 内边距 8×2 + 间距 4×2（图标/文件名/大小三行两道间距）
+// + .wb-tile-name 两行 15×2 + .wb-tile-meta 一行 14。偏小时 flex 会压扁文件名
+// 和大小行（两行文件名的第二行被切掉一半），偏大则行间多出留白。
+const TILE_CHROME_HEIGHT = 8 * 2 + 4 * 2 + 15 * 2 + 14;
+const tileHeight = computed(() => (props.iconSize ?? 56) + TILE_CHROME_HEIGHT);
 const gridColumns = computed(() => Math.max(1, Math.floor(Math.max(0, (viewportW.value || 480) - 20) / tileWidth.value)));
 const gridRowCount = computed(() => Math.ceil(props.entries.length / gridColumns.value));
 const totalHeight = computed(() =>
@@ -144,11 +149,25 @@ watch(
 // 视图切换回到顶部：列表/平铺的滚动单位不同，沿用旧 scrollTop 会落在
 // 完全不相干的位置（用户切换后找不到原有条目）。
 watch(
-  () => [props.viewMode, props.iconSize],
+  () => props.viewMode,
   () => {
     scrollTop.value = 0;
     nav.value = { index: -1, anchor: -1 };
     if (viewport.value) viewport.value.scrollTop = 0;
+  },
+);
+
+// 图标尺寸变化（拖滑杆）不回顶、不清键盘光标：行高变了，把首个可见行钉回
+// 原位。拖动的每个 input 事件都会走到这里，列表若被打回顶部，大目录里根本
+// 看不到正在调整的条目。
+watch(
+  () => props.iconSize,
+  async (size, previous) => {
+    if (!isGrid.value || !viewport.value) return;
+    const firstRow = Math.floor(scrollTop.value / ((previous ?? 56) + TILE_CHROME_HEIGHT));
+    // 等 spacer 按新行高渲染完再复位：提前写会被旧的滚动上限钳掉。
+    await nextTick();
+    scrollTop.value = viewport.value.scrollTop = firstRow * ((size ?? 56) + TILE_CHROME_HEIGHT);
   },
 );
 
@@ -526,10 +545,12 @@ onMounted(() => {
     columns.value = next;
   });
   document.addEventListener("pointerdown", onDocumentPointerDown, true);
-  // 窗口/面板尺寸变化时同步响应式视口高度，visibleCount 随之重算，
-  // 列表底部不再留白到下一次 scroll。
+  // 窗口/面板尺寸变化时同步响应式视口高宽，visibleCount 随之重算，
+  // 列表底部不再留白到下一次 scroll；平铺列数也才会随宽度重算。
   resizeObserver = new ResizeObserver(() => {
-    if (viewport.value) viewportH.value = viewport.value.clientHeight;
+    if (!viewport.value) return;
+    viewportH.value = viewport.value.clientHeight;
+    viewportW.value = viewport.value.clientWidth;
   });
   if (viewport.value) resizeObserver.observe(viewport.value);
 });

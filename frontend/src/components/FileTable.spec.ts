@@ -888,3 +888,84 @@ describe("FileTable grid view (issue #109)", () => {
   });
 });
 
+// —— PR #111 评审修正：tile 高度、列数随宽度、尺寸变化的滚动锚定 ——
+describe("FileTable grid geometry (PR #111 review)", () => {
+  it("tile height leaves room for two name lines and the meta line", () => {
+    // 64 + 68：内边距 8×2 + 间距 4×2 + 文件名两行 15×2 + 大小行 14（对应 style.css
+    // 的 .wb-file-tile / .wb-tile-name / .wb-tile-meta）。偏小时 flex 会压扁文件名和
+    // 大小行——两行文件名的第二行被切掉一半。
+    const many: FileEntry[] = Array.from({ length: 60 }, (_, index) => ({
+      name: `file-${index}.txt`,
+      path: `/file-${index}.txt`,
+      kind: "file",
+      size: index,
+    }));
+    const wrapper = mountGrid(many, 64);
+    const tiles = wrapper.findAll(".wb-file-tile");
+    expect(tiles[0]!.attributes("style")).toContain("height: 132px");
+    // 兜底宽度 480 下每行 4 个 tile：第 5 个落在第二行，行距 = tile 高。
+    expect(tiles[4]!.attributes("style")).toContain("top: 132px");
+    wrapper.unmount();
+  });
+
+  it("recomputes the column count when the viewport width changes (panel drag, window resize)", async () => {
+    let observerCallback: ResizeObserverCallback = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          observerCallback = cb;
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const many: FileEntry[] = Array.from({ length: 60 }, (_, index) => ({
+      name: `file-${index}.txt`,
+      path: `/file-${index}.txt`,
+      kind: "file",
+      size: index,
+    }));
+    const wrapper = mountGrid(many, 64);
+    const scrollEl = wrapper.get(".wb-file-scroll").element as HTMLElement;
+    const setWidth = (width: number) => Object.defineProperty(scrollEl, "clientWidth", { configurable: true, value: width });
+    const seventhTileLeft = () => wrapper.findAll(".wb-file-tile")[6]!.attributes("style");
+    // iconSize 64 → tile 宽 112：300px 放 2 列（第 7 个 tile 换行到第 0 列），1000px 放 8 列。
+    setWidth(300);
+    observerCallback([], {} as ResizeObserver);
+    await nextTick();
+    expect(seventhTileLeft()).toContain("left: 0px");
+    setWidth(1000);
+    observerCallback([], {} as ResizeObserver);
+    await nextTick();
+    expect(seventhTileLeft()).toContain("left: 672px");
+    wrapper.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the first visible row and the keyboard cursor when the icon size changes (slider drag)", async () => {
+    const many: FileEntry[] = Array.from({ length: 500 }, (_, index) => ({
+      name: `file-${index}.txt`,
+      path: `/file-${index}.txt`,
+      kind: "file",
+      size: index,
+    }));
+    const wrapper = mountGrid(many, 64);
+    const scrollEl = wrapper.get(".wb-file-scroll").element as HTMLElement;
+    // → 线性 +1（列数无关）：光标停在下标 1。
+    pressKeydown(wrapper, "ArrowDown");
+    pressKeydown(wrapper, "ArrowRight");
+    scrollEl.scrollTop = 5 * (64 + 68);
+    await wrapper.get(".wb-file-scroll").trigger("scroll");
+    await wrapper.setProps({ iconSize: 32 });
+    await nextTick();
+    // 行高变了：首个可见行仍是第 5 行，而不是被拖滑杆的动作打回顶部。
+    expect(scrollEl.scrollTop).toBe(5 * (32 + 68));
+    // 键盘光标也保留：继续右移落到下标 2，而不是从头开始。
+    pressKeydown(wrapper, "ArrowRight");
+    expect(wrapper.emitted("update:selection")?.at(-1)).toEqual([["file:/file-2.txt"]]);
+    wrapper.unmount();
+  });
+});
+
