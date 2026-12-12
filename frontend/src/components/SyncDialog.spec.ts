@@ -66,7 +66,8 @@ describe("SyncDialog", () => {
     await wrapper.findAll('input[type="checkbox"]')[1].setValue(true);
 
     await wrapper.find(".wb-dialog-primary").trigger("click");
-    const payload = wrapper.emitted("confirm")?.[0]?.[0] as Record<string, unknown>;
+    // @vue/test-utils 2.6 起 emitted() 按组件 emits 推导类型，无需再断言成索引签名。
+    const payload = wrapper.emitted("confirm")?.[0]?.[0];
     expect(payload).toEqual({
       sourcePath: "/reports/2024",
       targetPath: "/mirror/2025",
@@ -105,7 +106,7 @@ describe("SyncDialog", () => {
     await boxes[3].setValue(true);
     await boxes[4].setValue(true);
     await wrapper.find(".wb-dialog-primary").trigger("click");
-    const payload = wrapper.emitted("confirm")?.[0]?.[0] as Record<string, unknown>;
+    const payload = wrapper.emitted("confirm")?.[0]?.[0];
     expect(payload).toMatchObject({ update: true, existing: true, immutable: true, metadata: false });
     wrapper.unmount();
   });
@@ -248,8 +249,8 @@ describe("SyncDialog bisync mode", () => {
     expect((checkbox.element as HTMLInputElement).checked).toBe(true);
     expect(checkbox.attributes("disabled")).toBeDefined();
     await first.find(".wb-dialog-primary").trigger("click");
-    const payload = first.emitted("confirm")?.[0]?.[0] as Record<string, unknown>;
-    expect(payload.bisyncResync).toBe(true);
+    const payload = first.emitted("confirm")?.[0]?.[0];
+    expect(payload).toMatchObject({ bisyncResync: true });
     first.unmount();
 
     // 已有状态：resync 默认关、可勾选。
