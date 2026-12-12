@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { Activity, CalendarClock, CircleGauge, Columns2, Download, ExternalLink, FolderPlus, FolderUp, Gauge, HardDrive, ScrollText, Settings, Star, Trash2, Upload, Plug } from "@lucide/vue";
+import { Activity, CalendarClock, Check, CircleGauge, Columns2, Download, ExternalLink, FolderPlus, FolderUp, Gauge, HardDrive, LayoutGrid, LayoutList, ScrollText, Settings, Star, Trash2, Upload, Plug } from "@lucide/vue";
+import { ICON_SIZE_MAX, ICON_SIZE_MIN, type ViewMode } from "../lib/prefs";
 
 // 全局动作栏：路径/面包屑/过滤等栏内控件已下沉到各栏 wb-pane-header
 // （双栏对称性修复），这里只承载跨栏的全局操作。
@@ -29,6 +30,9 @@ const props = defineProps<{
   bwlimit?: string | null;
   /** 活动栏当前目录是否已收藏（rclone-ui parity 星标）：点亮时图标高亮。 */
   starred: boolean;
+  /** issue #109：双栏共用的文件表视图与平铺图标尺寸。 */
+  viewMode: ViewMode;
+  iconSize: number;
   t: (key: string, values?: Record<string, string | number>) => string;
 }>();
 
@@ -57,6 +61,11 @@ const emit = defineEmits<{
   (event: "toggle-favorite"): void;
   /** 断连 pill 点击重连：App 走与错误横幅重试相同的 reopen + 重载链路。 */
   (event: "reconnect"): void;
+  /** issue #109：视图切换与平铺图标尺寸（App 落 prefs 后回写 props）。
+   *  set-icon-size = 拖动中预览；commit-icon-size = 松手，App 此时才持久化。 */
+  (event: "set-view-mode", mode: ViewMode): void;
+  (event: "set-icon-size", size: number): void;
+  (event: "commit-icon-size", size: number): void;
 }>();
 
 function t(key: string, values?: Record<string, string | number>) {
@@ -170,10 +179,53 @@ function openBwlimitSettings() {
   emit("bwlimit-click");
 }
 
+// ---- 视图选项（issue #109）：列表/平铺切换 + 平铺图标尺寸 --------------
+// 工具栏已承载较多动作，收敛为单个图标按钮 + 下拉菜单；尺寸滑杆只在
+// 平铺视图可用（列表行高固定，放大图标会破坏 28px 行的紧凑语义）。
+const viewMenuOpen = ref(false);
+const viewMenuWrap = ref<HTMLElement>();
+
+function toggleViewMenu() {
+  viewMenuOpen.value = !viewMenuOpen.value;
+  if (viewMenuOpen.value) {
+    void nextTick(() => {
+      viewMenuWrap.value?.querySelector<HTMLButtonElement>("[role=menuitemradio]")?.focus();
+    });
+  }
+}
+
+function closeViewMenu() {
+  viewMenuOpen.value = false;
+}
+
+function chooseViewMode(mode: ViewMode) {
+  emit("set-view-mode", mode);
+}
+
+function readIconSize(event: Event): number | undefined {
+  const value = Number((event.target as HTMLInputElement).value);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+// 拖动中（input）只预览，松手（change）才提交：一次拖拽几十个 input 事件，
+// 不该逐个落盘。
+function onIconSizeInput(event: Event) {
+  const value = readIconSize(event);
+  if (value !== undefined) emit("set-icon-size", value);
+}
+
+function onIconSizeChange(event: Event) {
+  const value = readIconSize(event);
+  if (value !== undefined) emit("commit-icon-size", value);
+}
+
 // 点击菜单外关闭（捕获阶段，避免菜单项 click 前菜单已被卸载）。
 function onDocumentPointerdown(event: PointerEvent) {
   if (bwlimitOpen.value && bwlimitWrap.value && !bwlimitWrap.value.contains(event.target as Node)) {
     closeBwlimitMenu();
+  }
+  if (viewMenuOpen.value && viewMenuWrap.value && !viewMenuWrap.value.contains(event.target as Node)) {
+    closeViewMenu();
   }
 }
 
@@ -212,6 +264,43 @@ const statsDockOpen = computed(() => props.dockOpen && props.dockTab === "stats"
       <button class="wb-toolbar-button" v-tip="t('download')" :disabled="!hasSelection || busy" @click="emit('download')"><Download /> {{ t("download") }}</button>
       <button class="wb-toolbar-button" v-tip="t('deleteSelected')" :disabled="!hasSelection || !canWrite || busy" @click="emit('delete')"><Trash2 /> {{ t("deleteSelected") }}</button>
       <span class="wb-toolbar-separator" aria-hidden="true" />
+      <!-- issue #109：视图选项（列表/平铺 + 平铺图标尺寸）；单按钮下拉收敛空间。 -->
+      <span ref="viewMenuWrap" class="wb-view-wrap" @keydown.esc.stop="closeViewMenu">
+        <button
+          class="wb-icon-button wb-icon-neutral wb-view-toggle"
+          v-tip="t('viewOptions')"
+          :aria-expanded="viewMenuOpen"
+          aria-haspopup="menu"
+          @click="toggleViewMenu"
+        ><LayoutGrid v-if="viewMode === 'grid'" /><LayoutList v-else /></button>
+        <div v-if="viewMenuOpen" class="wb-view-menu" role="menu">
+          <div class="wb-view-menu-title">{{ t("viewOptions") }}</div>
+          <button role="menuitemradio" data-test="view-mode-list" :aria-checked="viewMode === 'list'" @click="chooseViewMode('list')">
+            <Check v-if="viewMode === 'list'" aria-hidden="true" />
+            <span v-else class="wb-col-menu-gap" aria-hidden="true" />
+            {{ t("viewList") }}
+          </button>
+          <button role="menuitemradio" data-test="view-mode-grid" :aria-checked="viewMode === 'grid'" @click="chooseViewMode('grid')">
+            <Check v-if="viewMode === 'grid'" aria-hidden="true" />
+            <span v-else class="wb-col-menu-gap" aria-hidden="true" />
+            {{ t("viewGrid") }}
+          </button>
+          <label class="wb-view-size">
+            <span>{{ t("iconSize") }}</span>
+            <input
+              class="wb-view-size-input"
+              type="range"
+              :min="ICON_SIZE_MIN"
+              :max="ICON_SIZE_MAX"
+              :value="iconSize"
+              :disabled="viewMode !== 'grid'"
+              :aria-label="t('iconSize')"
+              @input="onIconSizeInput"
+              @change="onIconSizeChange"
+            />
+          </label>
+        </div>
+      </span>
       <button class="wb-icon-button wb-icon-neutral" v-tip="t('dualPane')" :class="{ 'is-active': dualPane }" @click="emit('toggle-dual-pane')"><Columns2 /></button>
       <!-- 收藏星标（rclone-ui parity）：收藏/取消收藏活动栏当前目录；is-active=已收藏。 -->
       <button

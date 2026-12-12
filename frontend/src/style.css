@@ -141,6 +141,36 @@ button.wb-session-reconnect:focus-visible { outline: 2px solid var(--destructive
 .wb-file-row:hover .wb-file-name svg.wb-fi-audio { color: var(--warning); }
 .wb-file-row:hover .wb-file-name svg.wb-fi-code { color: var(--icon-blue); }
 .wb-file-row:hover .wb-file-name svg.wb-fi-archive { color: var(--success); }
+/* issue #109：大图标平铺 tile（虚拟化仍由 JS 按行切片，CSS 只负责外观）。
+   .wb-file-tile 的内边距/间距与 .wb-tile-name/.wb-tile-meta 的行高决定 tile
+   高度，改这里必须同步 FileTable.vue 的 TILE_CHROME_HEIGHT。 */
+.wb-file-tile { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px 6px; border-radius: 6px; cursor: default; user-select: none; pointer-events: auto; overflow: hidden; }
+.wb-file-tile:hover { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.wb-file-tile.is-selected { background: color-mix(in srgb, var(--primary) 22%, transparent); }
+.wb-file-tile.is-active { box-shadow: inset 0 0 0 1px var(--primary); }
+.wb-tile-check { position: absolute; top: 4px; left: 4px; opacity: 0; transition: opacity 120ms ease; }
+.wb-file-tile:hover .wb-tile-check,
+.wb-file-tile.is-selected .wb-tile-check,
+.wb-tile-check:focus-within { opacity: 1; }
+.wb-tile-check input { width: 13px; height: 13px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.wb-tile-icon { display: grid; place-items: center; flex: 0 0 auto; color: var(--muted-foreground); }
+.wb-tile-icon svg { width: 100%; height: 100%; stroke-width: 1.4; transition: color 120ms ease; }
+.wb-tile-icon svg.wb-icon-dir { color: var(--icon-cyan); }
+.wb-tile-icon svg.wb-fi-image { color: color-mix(in srgb, var(--icon-cyan) 72%, var(--muted-foreground)); }
+.wb-tile-icon svg.wb-fi-video { color: color-mix(in srgb, var(--icon-violet) 72%, var(--muted-foreground)); }
+.wb-tile-icon svg.wb-fi-audio { color: color-mix(in srgb, var(--warning) 72%, var(--muted-foreground)); }
+.wb-tile-icon svg.wb-fi-code { color: color-mix(in srgb, var(--icon-blue) 72%, var(--muted-foreground)); }
+.wb-tile-icon svg.wb-fi-archive { color: color-mix(in srgb, var(--success) 60%, var(--muted-foreground)); }
+.wb-file-tile:hover .wb-tile-icon svg.wb-fi-image { color: var(--icon-cyan); }
+.wb-file-tile:hover .wb-tile-icon svg.wb-fi-video { color: var(--icon-violet); }
+.wb-file-tile:hover .wb-tile-icon svg.wb-fi-audio { color: var(--warning); }
+.wb-file-tile:hover .wb-tile-icon svg.wb-fi-code { color: var(--icon-blue); }
+.wb-file-tile:hover .wb-tile-icon svg.wb-fi-archive { color: var(--success); }
+.wb-tile-name { width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; text-align: center; font-size: 12px; line-height: 1.25; color: var(--foreground); }
+.wb-tile-meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 10px; line-height: 14px; }
+.wb-file-tile-skeleton { pointer-events: none; }
+.wb-file-tile-skeleton .wb-skeleton-tile-icon { width: 40px; height: 40px; border-radius: 6px; }
+.wb-file-tile-skeleton .wb-skeleton-tile-name { width: 60%; height: 10px; }
 .wb-file-check { display: inline-grid; place-items: center; width: 14px; height: 14px; }
 .wb-file-check input { width: 13px; height: 13px; margin: 0; accent-color: var(--primary); cursor: pointer; }
 /* 空态/加载失败态（对标 rclone-dashboard empty-state）：虚线安静卡片 + 图标。 */
@@ -684,6 +714,17 @@ body.wb-side-resizing { cursor: col-resize; user-select: none; -webkit-user-sele
 .wb-bwlimit-menu button { border: 0; background: transparent; cursor: pointer; text-align: left; border-radius: 4px; padding: 4px 8px; font-size: 11px; color: var(--foreground); }
 .wb-bwlimit-menu button:hover { background: var(--accent); }
 .wb-bwlimit-menu button.is-current { color: var(--warning); font-weight: 600; }
+/* issue #109：视图选项下拉（沿用限速菜单的定位/视觉）。 */
+.wb-view-wrap { position: relative; display: inline-flex; }
+.wb-view-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 25; min-width: 190px; display: flex; flex-direction: column; gap: 1px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--popover); box-shadow: 0 8px 24px rgb(0 0 0 / 35%); padding: 6px; }
+.wb-view-menu-title { font-size: 10px; font-weight: 600; color: var(--muted-foreground); padding: 2px 4px; }
+.wb-view-menu button { display: flex; align-items: center; gap: 4px; border: 0; background: transparent; cursor: pointer; text-align: left; border-radius: 4px; padding: 4px 8px; font-size: 11px; color: var(--foreground); }
+.wb-view-menu button:hover { background: var(--accent); }
+.wb-view-menu button[aria-checked="true"] { color: var(--primary); font-weight: 600; }
+.wb-view-size { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border); margin-top: 4px; padding: 6px 4px 2px; color: var(--muted-foreground); font-size: 11px; }
+.wb-view-size-input { flex: 1 1 auto; min-width: 0; accent-color: var(--primary); }
+.wb-view-size-input:disabled { opacity: 0.45; }
+.wb-view-size > span { white-space: nowrap; }
 .wb-settings-hint { margin: 6px 0 0; color: var(--muted-foreground); font-size: 11px; }
 .wb-check-summary.is-ok { color: var(--success); }
 .wb-check-summary.is-diff { color: var(--warning); }

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { clampSidebarWidth, loadDownloadDir, loadFavorites, loadOpenAppPrefs, loadUiPrefs, persistDownloadDir, persistFavorites, persistOpenAppPrefs, saveUiPrefs, resolveOpenApp, DEFAULT_SIDEBAR_WIDTH, DOWNLOAD_DIR_KEY, FAVORITES_KEY, OPEN_APP_KEY, UI_PREFS_KEY, type OpenAppPrefs, type UiPrefs } from "./prefs";
+import { describe, expect, it, vi } from "vitest";
+import { clampIconSize, clampSidebarWidth, loadDownloadDir, loadFavorites, loadOpenAppPrefs, loadUiPrefs, onViewPrefsChange, persistDownloadDir, persistFavorites, persistOpenAppPrefs, saveUiPrefs, resolveOpenApp, updateViewPrefs, DEFAULT_ICON_SIZE, DEFAULT_SIDEBAR_WIDTH, DEFAULT_VIEW_MODE, DOWNLOAD_DIR_KEY, FAVORITES_KEY, ICON_SIZE_MAX, ICON_SIZE_MIN, OPEN_APP_KEY, UI_PREFS_KEY, type OpenAppPrefs, type UiPrefs } from "./prefs";
 
 function brokenStorage(): Storage {
   const unavailable = () => {
@@ -37,6 +37,8 @@ const prefs: UiPrefs = {
   rightSideTab: "tree",
   leftSideCollapsed: true,
   rightSideCollapsed: false,
+  viewMode: "grid",
+  iconSize: 64,
 };
 
 describe("ui prefs", () => {
@@ -55,6 +57,8 @@ describe("ui prefs", () => {
       rightSideTab: "tree",
       leftSideCollapsed: false,
       rightSideCollapsed: false,
+      viewMode: DEFAULT_VIEW_MODE,
+      iconSize: DEFAULT_ICON_SIZE,
     });
     expect(loadUiPrefs(memoryStorage({ [UI_PREFS_KEY]: "{broken" })).sort.column).toBe("name");
   });
@@ -101,6 +105,54 @@ describe("sidebar width preference (issue #90 超长目录名撑开分栏)", () 
   it("clamps non-finite input to the default width", () => {
     expect(clampSidebarWidth(Number.NaN)).toBe(DEFAULT_SIDEBAR_WIDTH);
     expect(clampSidebarWidth(200.6)).toBe(201);
+  });
+});
+
+describe("view mode / icon size preference (issue #109)", () => {
+  it("defaults to the compact list view with the default icon size", () => {
+    const loaded = loadUiPrefs(memoryStorage());
+    expect(loaded.viewMode).toBe(DEFAULT_VIEW_MODE);
+    expect(loaded.iconSize).toBe(DEFAULT_ICON_SIZE);
+  });
+
+  it("round-trips grid mode and the tile size", () => {
+    const storage = memoryStorage();
+    saveUiPrefs({ ...prefs, viewMode: "grid", iconSize: 72 }, storage);
+    const loaded = loadUiPrefs(storage);
+    expect(loaded.viewMode).toBe("grid");
+    expect(loaded.iconSize).toBe(72);
+  });
+
+  it("sanitizes unknown modes and clamps icon sizes", () => {
+    const junk = memoryStorage({
+      [UI_PREFS_KEY]: JSON.stringify({ ...prefs, viewMode: "mosaic", iconSize: 1000 }),
+    });
+    const below = memoryStorage({
+      [UI_PREFS_KEY]: JSON.stringify({ ...prefs, viewMode: "grid", iconSize: 1 }),
+    });
+    const notANumber = memoryStorage({
+      [UI_PREFS_KEY]: JSON.stringify({ ...prefs, iconSize: "huge" }),
+    });
+    expect(loadUiPrefs(junk).viewMode).toBe("list");
+    expect(loadUiPrefs(junk).iconSize).toBe(ICON_SIZE_MAX);
+    expect(loadUiPrefs(below).iconSize).toBe(ICON_SIZE_MIN);
+    expect(loadUiPrefs(notANumber).iconSize).toBe(DEFAULT_ICON_SIZE);
+    expect(clampIconSize(Number.NaN)).toBe(DEFAULT_ICON_SIZE);
+    expect(clampIconSize(48.6)).toBe(49);
+  });
+
+  it("updateViewPrefs persists, clamps, and broadcasts without clobbering other keys", () => {
+    const storage = memoryStorage({ [UI_PREFS_KEY]: JSON.stringify({ ...prefs, sort: { column: "size", direction: "desc" } }) });
+    const listener = vi.fn();
+    const unsubscribe = onViewPrefsChange(listener);
+    const next = updateViewPrefs((current) => ({ ...current, viewMode: "grid", iconSize: 999 }), storage);
+    unsubscribe();
+    expect(next).toEqual({ viewMode: "grid", iconSize: ICON_SIZE_MAX });
+    expect(listener).toHaveBeenCalledWith(next);
+    const loaded = loadUiPrefs(storage);
+    expect(loaded.viewMode).toBe("grid");
+    expect(loaded.iconSize).toBe(ICON_SIZE_MAX);
+    expect(loaded.sort).toEqual({ column: "size", direction: "desc" });
   });
 });
 

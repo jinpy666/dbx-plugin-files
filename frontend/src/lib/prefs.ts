@@ -32,6 +32,66 @@ export interface UiPrefs {
   columns?: ColumnPrefs;
   /** 侧栏（目录树面板）宽度（px，双栏共用）；缺省走 DEFAULT_SIDEBAR_WIDTH。 */
   sidebarWidth?: number;
+  /** 文件表视图（issue #109）：紧凑列表 / 大图标平铺；双栏共用。 */
+  viewMode?: ViewMode;
+  /** 平铺视图图标尺寸（px，32–96）；双栏共用。 */
+  iconSize?: number;
+}
+
+/** 文件表视图：list=现有紧凑表格，grid=大图标平铺（issue #109）。 */
+export type ViewMode = "list" | "grid";
+
+export const DEFAULT_VIEW_MODE: ViewMode = "list";
+/** 平铺图标尺寸上下限：小于 32 退回列表更实用，大于 96 双栏放不下。 */
+export const ICON_SIZE_MIN = 32;
+export const ICON_SIZE_MAX = 96;
+export const DEFAULT_ICON_SIZE = 56;
+
+/** 图标尺寸钳制：非法值回落默认，越界收敛到 [min, max]（四舍五入）。 */
+export function clampIconSize(value: number): number {
+  const size = Number.isFinite(value) ? Math.round(value) : DEFAULT_ICON_SIZE;
+  return Math.min(Math.max(size, ICON_SIZE_MIN), ICON_SIZE_MAX);
+}
+
+/** 视图偏好（双栏共享）：独立读-改-写，避免与列/排序偏好互相覆盖。 */
+export interface ViewPrefs {
+  viewMode: ViewMode;
+  iconSize: number;
+}
+
+type ViewPrefsListener = (prefs: ViewPrefs) => void;
+const viewPrefsListeners = new Set<ViewPrefsListener>();
+
+/** 订阅视图偏好变更（同文档多实例同步，如双栏两个 FileTable）；返回退订函数。 */
+export function onViewPrefsChange(listener: ViewPrefsListener): () => void {
+  viewPrefsListeners.add(listener);
+  return () => {
+    viewPrefsListeners.delete(listener);
+  };
+}
+
+function sanitizeViewPrefs(raw: ViewPrefs): ViewPrefs {
+  return {
+    viewMode: raw.viewMode === "grid" ? "grid" : DEFAULT_VIEW_MODE,
+    iconSize: clampIconSize(raw.iconSize),
+  };
+}
+
+/**
+ * 读-改-写更新视图偏好：基于 storage 内最新值合并后整体写回，不覆盖
+ * 并发其他键；写入前按同一规则清洗，并广播给订阅者。
+ */
+export function updateViewPrefs(mutate: (current: ViewPrefs) => ViewPrefs, storage?: KvBacking): ViewPrefs {
+  const latest = loadUiPrefs(storage);
+  const next = sanitizeViewPrefs(
+    mutate({
+      viewMode: latest.viewMode ?? DEFAULT_VIEW_MODE,
+      iconSize: latest.iconSize ?? DEFAULT_ICON_SIZE,
+    }),
+  );
+  saveUiPrefs({ ...latest, viewMode: next.viewMode, iconSize: next.iconSize }, storage);
+  for (const listener of [...viewPrefsListeners]) listener(next);
+  return next;
 }
 
 // —— 文件表列自定义（对标 WinSCP/Finder）——————————————————————————————
@@ -191,6 +251,9 @@ function sanitize(raw: unknown): Partial<UiPrefs> {
   if (value.columns !== undefined) prefs.columns = sanitizeColumnPrefs(value.columns);
   // 侧栏宽度同列宽语义：缺失不物化，消费方用 DEFAULT_SIDEBAR_WIDTH 兜底。
   if (value.sidebarWidth !== undefined) prefs.sidebarWidth = clampSidebarWidth(Number(value.sidebarWidth));
+  // 视图偏好（issue #109）：非法模式回默认 list，尺寸越界钳制。
+  if (value.viewMode === "list" || value.viewMode === "grid") prefs.viewMode = value.viewMode;
+  if (value.iconSize !== undefined) prefs.iconSize = clampIconSize(Number(value.iconSize));
   return prefs;
 }
 
@@ -202,7 +265,17 @@ export function loadUiPrefs(storage?: KvBacking): UiPrefs {
   } catch {
     raw = null;
   }
-  if (!raw) return { sort: { ...DEFAULT_SORT }, leftSideTab: "quick", rightSideTab: "tree", leftSideCollapsed: false, rightSideCollapsed: false };
+  if (!raw) {
+    return {
+      sort: { ...DEFAULT_SORT },
+      leftSideTab: "quick",
+      rightSideTab: "tree",
+      leftSideCollapsed: false,
+      rightSideCollapsed: false,
+      viewMode: DEFAULT_VIEW_MODE,
+      iconSize: DEFAULT_ICON_SIZE,
+    };
+  }
   const prefs = sanitize(safeParse(raw));
   return {
     sort: prefs.sort ?? { ...DEFAULT_SORT },
@@ -220,6 +293,8 @@ export function loadUiPrefs(storage?: KvBacking): UiPrefs {
     auditActionFilter: typeof prefs.auditActionFilter === "string" ? prefs.auditActionFilter : undefined,
     columns: prefs.columns,
     sidebarWidth: prefs.sidebarWidth,
+    viewMode: prefs.viewMode ?? DEFAULT_VIEW_MODE,
+    iconSize: prefs.iconSize ?? DEFAULT_ICON_SIZE,
   };
 }
 
