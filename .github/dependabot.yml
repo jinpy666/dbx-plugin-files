@@ -36,3 +36,10 @@ updates:
     groups:
       frontend-deps:
         patterns: ["*"]
+    # Deliberate pin, not staleness: TypeScript 7 is the native (Go) compiler
+    # and no longer ships the `typescript/lib/tsc` JS entry vue-tsc resolves
+    # (`pnpm typecheck` fails to start, see PR #108). Lift once vue-tsc
+    # supports the TypeScript 7 toolchain.
+    ignore:
+      - dependency-name: "typescript"
+        versions: [">=7"]
