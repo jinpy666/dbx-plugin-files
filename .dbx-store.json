@@ -18,7 +18,7 @@
   "source": "https://github.com/jinpy666/dbx-plugin-files",
   "homepage": "https://github.com/jinpy666/dbx-plugin-files",
   "license": "MIT",
-  "releaseNotes": "预发布版（0.1.100-beta.1）。相对 v0.1.99：rclone 引擎升级至 v1.76.0-dbx.1——新增 dosya/kdrive 通用协议，S3 厂商改为表单预设（协议下拉 87 项，旧协议值保留兼容），SFTP 多线程上传、SMB workstation、S3 响应头覆盖（files/publicLink.options），目录清单改走 operations/index；文件表新增列表/图标平铺视图与 32–96px 图标缩放（偏好持久化，平铺按行虚拟滚动，选中/拖拽/右键/键盘语义不变）；frontend 依赖批量升级，TypeScript 保持 6.x 以兼容 vue-tsc；修复平铺行高、缩放后滚动位置与滑块提交语义。（#105、#108、#109）",
+  "releaseNotes": "正式版（0.1.100）。相对 v0.1.99：rclone 引擎升级至 v1.76.0-dbx.1——新增 dosya/kdrive 通用协议，S3 厂商改为表单预设（协议下拉 87 项，旧协议值保留兼容），SFTP 多线程上传、SMB workstation、S3 响应头覆盖（files/publicLink.options），目录清单改走 operations/index；文件表新增列表/图标平铺视图与 32–96px 图标缩放（偏好持久化，平铺按行虚拟滚动，选中/拖拽/右键/键盘语义不变）；frontend 依赖批量升级，TypeScript 保持 6.x 以兼容 vue-tsc；修复平铺行高、缩放后滚动位置与滑块提交语义。（#105、#108、#109）",
   "localizations": {
     "zh-CN": {
       "name": "Files Studio",
