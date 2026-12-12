@@ -18,7 +18,7 @@
   "source": "https://github.com/jinpy666/dbx-plugin-files",
   "homepage": "https://github.com/jinpy666/dbx-plugin-files",
   "license": "MIT",
-  "releaseNotes": "正式版（0.1.99）。相对 v0.1.93：新增文件「详情」面板与 S3 元数据编辑——files/info 展示校验和、user/system metadata、POSIX 权限位与属主（无 metadata 能力的后端优雅降级），files/setMetadata 可修改 Content-Type、Cache-Control 等头与 x-amz-meta-* 用户元数据（两跳服务端改写，不重传对象）；SFTP 支持权限修改与上传/新建目录权限继承（files/chmod，内置 rclone 升级 v1.75.2-dbx.2）；SSH/SOCKS5 传输层改走 proxy_route 的 runtime.proxy，并修复空 runtime.host 导致的端点解析失败；MCP 两阶段确认 token 绑定签发工具（安全修复，防止单文件删除被放大为递归清理）；修复 PDF 预览 worker 悬空请求与 rcd 环回端口竞争；升级 @file-viewer/* 至 3.3.7 并修正 :type 扩展名语义。文案补齐 7 语言。（#97、#98、#100、#104、#106）",
+  "releaseNotes": "预发布版（0.1.100-beta.1）。相对 v0.1.99：rclone 引擎升级至 v1.76.0-dbx.1——新增 dosya/kdrive 通用协议，S3 厂商改为表单预设（协议下拉 87 项，旧协议值保留兼容），SFTP 多线程上传、SMB workstation、S3 响应头覆盖（files/publicLink.options），目录清单改走 operations/index；文件表新增列表/图标平铺视图与 32–96px 图标缩放（偏好持久化，平铺按行虚拟滚动，选中/拖拽/右键/键盘语义不变）；frontend 依赖批量升级，TypeScript 保持 6.x 以兼容 vue-tsc；修复平铺行高、缩放后滚动位置与滑块提交语义。（#105、#108、#109）",
   "localizations": {
     "zh-CN": {
       "name": "Files Studio",
