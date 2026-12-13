@@ -2988,3 +2988,41 @@ Infomaniak/Neon/RelAix/Other）。preset 直接写 rclone `provider`；
   七语标签/描述/占位符/选项断言）。
 - `pnpm typecheck` / `pnpm test`（786 passed）/ `pnpm build`：通过。
 - `python3 scripts/validate_repo.py`：PASS（87 dispatch arms == 白名单）。
+
+## #113 S3 兼容协议桶级外链域名（公开空间，2026-12-12）
+
+**需求**：issue 起于七牛连接「复制公开链接」应使用绑定到存储桶的自定义域名
+（七牛控制台「外链域名」），而不是 `s3-<region>.qiniucs.com` 长域名。
+自定义域名链接本质是 `域名 + 桶内 key`，与 S3 签名无关，因此同一套机制
+推广到全部一级 S3 兼容协议（s3/oss/cos/obs/qiniu/r2/wasabi/spaces/
+scaleway/idrive/us3/ecloud/nos/bos/tos/ks3；原生 gcs 后端暂不纳入）。
+CDN 域名本身是桶级属性，因此配置放在连接内按桶绑定，而不是连接表单。
+
+**实现**（只覆盖公开空间，不做私有空间签名/回源鉴权）：
+- 插件本地数据目录新增 `bucket_domains.json`：
+  `{ "<connectionId>": { "<bucket>": "<域名>" } }`，整对象原子写、复用
+  `persist_lock`，按连接+桶隔离；空域名即清除并剪掉空连接表。
+- `RemoteBinding.s3_bucket` 从组合 Root 解析桶名与桶内前缀：Bucket 字段的
+  `bucket/prefix` 与 Root path 一起折叠（也支持 Bucket 留空、把
+  `bucket/prefix` 写在 Root 里）；两者都为空时为桶列表形态，path 首段即
+  桶名（支持无 Bucket/多桶连接）。
+- 新增 `files/bucketDomain` / `files/bucketDomainSet`：按 `path` 解析所属
+  桶，读取/写入绑定；仅 S3 兼容协议可用。域名规范化（默认 `https://`、
+  去尾部 `/`，拒绝路径/query/fragment/空白）。
+- 工作台右键菜单新增「外链域名…」（S3 兼容连接，排除本地栏）：弹窗显示
+  解析出的桶名，可填写/清空域名；留空保存即清除。
+- `files/publicLink`：命中该桶绑定且无 `expireSecs`/`options` 时，先
+  `operations/stat`（目录/缺失对象按 rclone publicLink 语义报错），返回
+  `https://<域名>/<桶内 key>`（逐段百分号编码）；未绑定、限时链接、带下载
+  名链接保持原 S3 预签名路径不变。
+
+**验证**：
+- 新增单测：store 绑定 roundtrip/隔离/清除/坏文件容错、桶解析（scoped +
+  namespace + 前缀，S3 家族/排除 gcs）、域名规范化、URL 逐段编码、
+  文件/目录/缺失对象行为、路径门禁（escape root）；前端新增
+  `App.bucketDomain.spec.ts`（S3 兼容协议显示、gcs/非 S3 隐藏、绑定/清除
+  弹窗流程）。
+- `cargo test --locked`：653 passed。
+- `node scripts/connection-forms/verify.mjs files`：PASS（177 组合，七语文案）。
+- `pnpm typecheck` / `pnpm test`（810 passed）/ `pnpm build`：通过。
+- `python3 scripts/validate_repo.py`：PASS。

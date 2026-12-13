@@ -1035,6 +1035,7 @@ mod wiring_tests {
             proxy: None,
             no_check_certificate: false,
             display_charset: String::new(),
+            s3_bucket: None,
         }
     }
 

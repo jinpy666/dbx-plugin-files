@@ -1228,6 +1228,51 @@ impl Plugin {
                 self.audit_id(&request.connection_id, "files/index", &request.path, "ok")?;
                 Ok(json!({ "success": true, "index": index_name }))
             }
+            "files/bucketDomain" => {
+                // Issue #113: read the custom public-link domain bound to the
+                // bucket containing `path`. S3-compatible only; the bucket
+                // comes from the connection config or (bucket-namespace form)
+                // the path's first segment.
+                let request: model::BucketDomainRequest = parse(params)?;
+                let binding = self.rclone.binding(&request.connection_id)?;
+                let scope = binding.s3_bucket.as_ref().ok_or_else(|| {
+                    "per-bucket public link domains are only supported on S3-compatible \
+                     connections"
+                        .to_string()
+                })?;
+                let object = rclone::ops::s3_object_key(
+                    scope,
+                    &request.path,
+                    &binding.root,
+                    binding.lock_to_root,
+                )?;
+                let domain = self
+                    .store
+                    .bucket_domain(&request.connection_id, &object.bucket)
+                    .unwrap_or_default();
+                Ok(json!({ "bucket": object.bucket, "domain": domain }))
+            }
+            "files/bucketDomainSet" => {
+                // Bind (or clear, empty `domain`) the custom public-link
+                // domain for the bucket containing `path` (issue #113).
+                let request: model::BucketDomainSetRequest = parse(params)?;
+                let binding = self.rclone.binding(&request.connection_id)?;
+                let scope = binding.s3_bucket.as_ref().ok_or_else(|| {
+                    "per-bucket public link domains are only supported on S3-compatible \
+                     connections"
+                        .to_string()
+                })?;
+                let object = rclone::ops::s3_object_key(
+                    scope,
+                    &request.path,
+                    &binding.root,
+                    binding.lock_to_root,
+                )?;
+                let domain = rclone::ops::normalize_public_domain(&request.domain)?;
+                self.store
+                    .set_bucket_domain(&request.connection_id, &object.bucket, &domain)?;
+                Ok(json!({ "bucket": object.bucket, "domain": domain }))
+            }
             "files/publicLink" => {
                 let request: model::PublicLinkRequest = parse(params)?;
                 let binding = self.rclone.binding(&request.connection_id)?;
@@ -1238,8 +1283,40 @@ impl Plugin {
                 // without public links surface rclone's own error text.
                 // rclone v1.76: signed response-header overrides go through
                 // the s3 backend's `link` command instead (s3-only).
+                // Issue #113: S3-compatible public links use the custom
+                // domain bound to the object's bucket (workbench-managed,
+                // stored locally). Expiring links and signed-header overrides
+                // keep the S3 presign path — a bare custom-domain URL cannot
+                // sign them.
                 let options = request.options.unwrap_or_default();
-                let url = if options.is_empty() {
+                let custom = if options.is_empty() && request.expire_secs.is_none() {
+                    match binding.s3_bucket.as_ref() {
+                        Some(scope) => {
+                            let object = rclone::ops::s3_object_key(
+                                scope,
+                                &request.path,
+                                &binding.root,
+                                binding.lock_to_root,
+                            )?;
+                            self.store
+                                .bucket_domain(&request.connection_id, &object.bucket)
+                                .map(|domain| (domain, object))
+                        }
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+                let url = if let Some((domain, object)) = custom {
+                    let origin = rclone::ops::normalize_public_domain(&domain)?;
+                    rclone::ops::public_link_bucket_domain(
+                        &client,
+                        &rclone::call_fs(&binding),
+                        &origin,
+                        &object,
+                    )
+                    .await?
+                } else if options.is_empty() {
                     rclone::ops::public_link(
                         &client,
                         &rclone::call_fs(&binding),

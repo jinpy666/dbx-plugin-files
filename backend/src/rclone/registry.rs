@@ -41,7 +41,7 @@ use base64::Engine as _;
 use serde_json::{json, Map, Value};
 
 use super::rc::{RcClient, RcError};
-use crate::model::{ProxyConfig, ProxyKind, StoredConnection};
+use crate::model::{ProxyConfig, ProxyKind, StoredConnection, S3_FAMILY_PROTOCOLS};
 
 /// Protocol support lives in [`crate::model::PROTOCOLS`]: the quick
 /// protocols map onto fixed rclone backends, every
@@ -490,6 +490,21 @@ pub struct RemoteBinding {
     /// FTP 文件名显示编码（空 = 无；仅 ftp 连接携带）。原样下发给前端，
     /// 由前端在渲染层解码 rclone `‛XX` 转义序列；`path` 语义不受影响。
     pub display_charset: String,
+    /// First-class S3-compatible connections only: bucket addressing for
+    /// per-bucket public-link domains (issue #113). `None` for every other
+    /// protocol (including native `gcs`).
+    pub s3_bucket: Option<S3BucketScope>,
+}
+
+/// How an S3-compatible connection addresses buckets for public-link domains
+/// (issue #113). `bucket` is the first segment of the composed root (Bucket
+/// field + Root path); empty means the connection lists buckets at its root
+/// and the path's first segment selects one. `prefix` is the remaining
+/// in-bucket key prefix.
+#[derive(Debug, Clone, PartialEq)]
+pub struct S3BucketScope {
+    pub bucket: String,
+    pub prefix: String,
 }
 
 /// rclone remote name for a connection id: `dbx` + the first 10 characters
@@ -556,6 +571,37 @@ fn rclone_type(protocol: &str) -> Option<String> {
         _ => return None,
     };
     Some(backend.to_string())
+}
+
+/// First-class S3-compatible protocols whose form folds a Bucket field into
+/// the composed root (issue #113). `gcs` shares the S3-family form but uses
+/// the native `gcs` backend, so it keeps presigned links for now.
+fn supports_bucket_domain(protocol: &str) -> bool {
+    protocol != "gcs" && S3_FAMILY_PROTOCOLS.contains(&protocol)
+}
+
+/// S3-compatible only: derives the bucket addressing used by per-bucket
+/// public-link domains (`files/bucketDomain`, issue #113). Every other
+/// protocol → `None`.
+///
+/// Derived from the composed root (`Bucket` field + Root path), because that
+/// is exactly what the fs string addresses: the first segment is the bucket,
+/// the rest is the in-bucket key prefix. Both spellings work — `Bucket =
+/// media`, `Root = library`, or `Bucket = ""`, `Root = media/library`. When
+/// both are empty the connection lists buckets at its root, so the scope
+/// carries an empty bucket and the path's first segment selects one at
+/// request time.
+fn s3_bucket_scope(connection: &StoredConnection) -> Option<S3BucketScope> {
+    if !supports_bucket_domain(&connection.protocol) {
+        return None;
+    }
+    let root = composed_root(connection);
+    let trimmed = root.trim_matches('/');
+    let (bucket, prefix) = trimmed.split_once('/').unwrap_or((trimmed, ""));
+    Some(S3BucketScope {
+        bucket: bucket.to_string(),
+        prefix: prefix.trim_matches('/').to_string(),
+    })
 }
 
 /// Assembles `config/create` parameters for a connection.
@@ -698,6 +744,7 @@ fn composed_root(connection: &StoredConnection) -> String {
 /// Builds the ops-layer [`RemoteBinding`] view (no registration).
 pub fn binding_for(connection: &StoredConnection) -> Result<RemoteBinding, String> {
     let backend_type = params_for(connection)?.0; // also validates protocol/shape
+    let s3_bucket = s3_bucket_scope(connection);
     let remote_fs = if connection.protocol == "fs" {
         // fs stays unregistered from rclone's perspective: the local path is
         // used directly as the fs argument (§4 "免注册").
@@ -730,6 +777,7 @@ pub fn binding_for(connection: &StoredConnection) -> Result<RemoteBinding, Strin
         proxy: connection.proxy.clone(),
         no_check_certificate: connection.no_check_certificate,
         display_charset: connection.display_charset.clone(),
+        s3_bucket,
     })
 }
 
@@ -2375,6 +2423,58 @@ mod tests {
         // Whitespace-only input takes the same guard.
         connection.endpoint = "   ".into();
         assert!(params_for(&connection).is_err(), "whitespace endpoint rejected");
+    }
+
+    #[test]
+    fn s3_bucket_scope_splits_bucket_prefix_and_root() {
+        // Aliyun OSS is representative of the first-class S3-compatible
+        // protocols; every one of them folds the Bucket field the same way.
+        let mut connection = fixture("oss");
+        connection.endpoint = "https://oss-cn-hangzhou.aliyuncs.com".into();
+        connection.access_key_id = "oss-ak".into();
+        connection.secret_access_key = secret("oss-sk");
+        // The Bucket field may carry an in-bucket prefix ("bucket/prefix");
+        // that prefix and Root path both belong in front of the object key.
+        connection.bucket = "media/team".into();
+        connection.root = "/library".into();
+        let scope = binding_for(&connection)
+            .expect("binding")
+            .s3_bucket
+            .expect("oss scope");
+        assert_eq!(scope.bucket, "media");
+        assert_eq!(scope.prefix, "team/library");
+
+        // Root-only spelling: Bucket empty, Root = "media/library" addresses
+        // the same bucket/prefix (the fs string is the source of truth).
+        connection.bucket.clear();
+        connection.root = "/media/library".into();
+        let scope = binding_for(&connection).unwrap().s3_bucket.unwrap();
+        assert_eq!(scope.bucket, "media");
+        assert_eq!(scope.prefix, "library");
+
+        // Bucket-namespace form: the path's first segment selects the bucket
+        // at request time, so the scope carries an empty bucket.
+        connection.root.clear();
+        let scope = binding_for(&connection).unwrap().s3_bucket.unwrap();
+        assert_eq!(scope.bucket, "");
+        assert_eq!(scope.prefix, "");
+
+        // Every first-class S3-compatible protocol carries the scope; the
+        // native gcs backend (and non-S3 protocols) stay on presigned links.
+        for protocol in S3_FAMILY_PROTOCOLS.iter().filter(|p| **p != "gcs") {
+            assert!(supports_bucket_domain(protocol), "{protocol}");
+        }
+        assert!(!supports_bucket_domain("gcs"));
+        assert!(!supports_bucket_domain("fs"));
+        assert!(!supports_bucket_domain("webdav"));
+
+        // Spot-check a plain s3 binding end-to-end.
+        let mut s3 = fixture("s3");
+        s3.bucket = "media".into();
+        assert_eq!(
+            binding_for(&s3).unwrap().s3_bucket.unwrap().bucket,
+            "media"
+        );
     }
 
     /// The vendor quick protocols map onto the rclone `s3` backend with

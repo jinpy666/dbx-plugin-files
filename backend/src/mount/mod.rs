@@ -1354,6 +1354,7 @@ mod tests {
             proxy: None,
             no_check_certificate: false,
             display_charset: String::new(),
+            s3_bucket: None,
         };
         // Whole root: one fs string, no re-basing.
         assert_eq!(

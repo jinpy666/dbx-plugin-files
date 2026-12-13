@@ -814,6 +814,26 @@ pub struct PublicLinkRequest {
     pub options: Option<PublicLinkOptions>,
 }
 
+/// `files/bucketDomain` (issue #113): resolve the bucket containing `path`
+/// and read its custom public-link domain (empty when unbound).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BucketDomainRequest {
+    pub connection_id: String,
+    pub path: String,
+}
+
+/// `files/bucketDomainSet` (issue #113): bind or clear (empty `domain`) the
+/// custom public-link domain for the bucket containing `path`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BucketDomainSetRequest {
+    pub connection_id: String,
+    pub path: String,
+    #[serde(default)]
+    pub domain: String,
+}
+
 /// Response-header overrides baked into a presigned S3 URL. Values become
 /// signed query parameters, so they cannot be changed after the fact.
 #[derive(Debug, Clone, Default, Deserialize)]

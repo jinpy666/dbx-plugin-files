@@ -27,6 +27,8 @@ const GOLDEN_BACKEND_METHODS: ReadonlySet<string> = new Set([
   "files/bisync/start",
   "files/bisync/state",
   "files/bwlimit",
+  "files/bucketDomain",
+  "files/bucketDomainSet",
   "files/schedule/cancel",
   "files/schedule/create",
   "files/schedule/delete",
