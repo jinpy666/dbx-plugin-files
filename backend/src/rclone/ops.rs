@@ -77,6 +77,7 @@ use crate::model::{
 };
 
 use super::rc::{RcClient, RcError};
+use super::registry::S3BucketScope;
 
 /// Hard cap for the full enumeration behind `list_paged` (plan §5
 /// files/listPaged: 100,000 entries, cursor evolution deferred to phase C).
@@ -1513,6 +1514,157 @@ pub async fn public_link_with_options(
         })
 }
 
+/// Percent-encodes one object-key segment (RFC3986 unreserved bytes pass,
+/// everything else becomes uppercase `%XX` over the UTF-8 bytes). Callers
+/// split keys on `/` first, so the separator never reaches this function.
+fn percent_encode_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for &byte in segment.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(byte as char)
+            }
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+    out
+}
+
+/// Validates/normalizes an S3-compatible custom public-link domain
+/// (issue #113).
+///
+/// Empty input is the "clear the binding" spelling and returns an empty
+/// string. A bare host gets `https://`; an explicit `http(s)://` scheme is
+/// kept. Paths, query strings, fragments, user info, whitespace, and blank
+/// hosts are rejected — the value must be the CDN/origin domain itself.
+pub fn normalize_public_domain(raw: &str) -> Result<String, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    // ASCII-lowercase prefix detection keeps byte offsets aligned with `raw`.
+    let lowercase = raw.to_ascii_lowercase();
+    let (scheme, rest) = if lowercase.starts_with("https://") {
+        ("https://", &raw[8..])
+    } else if lowercase.starts_with("http://") {
+        ("http://", &raw[7..])
+    } else {
+        ("https://", raw)
+    };
+    let host = rest.trim_end_matches('/');
+    if host.is_empty() {
+        return Err(format!(
+            "Invalid public link domain '{raw}': enter a host like cdn.example.com"
+        ));
+    }
+    if host.contains(['/', '?', '#', '\\', '@'])
+        || host.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return Err(format!(
+            "Invalid public link domain '{raw}': enter a bare host like cdn.example.com \
+             (no path, query, fragment, or user info)"
+        ));
+    }
+    Ok(format!("{scheme}{host}"))
+}
+
+/// A path resolved to its S3 bucket and in-bucket object key (issue #113).
+#[derive(Debug, Clone, PartialEq)]
+pub struct S3ObjectKey {
+    /// Bucket name (from the connection's composed root, or the path's first
+    /// segment for a bucket-namespace connection).
+    pub bucket: String,
+    /// Gated, root-relative path used for `operations/stat`.
+    pub relative: String,
+    /// In-bucket key (prefix + path remainder), possibly empty for a bucket
+    /// root.
+    pub key: String,
+}
+
+/// Resolves a request path to its S3 bucket + in-bucket key.
+///
+/// Connections whose composed root names a bucket use it and strip the
+/// connection prefix; bucket-namespace connections take the path's first
+/// segment as the bucket. Rejects the connection root and bucket-less roots
+/// with an actionable message (there is no bucket to address yet).
+pub fn s3_object_key(
+    scope: &S3BucketScope,
+    path: &str,
+    root: &str,
+    lock_to_root: bool,
+) -> Result<S3ObjectKey, String> {
+    let relative = gate_read(root, lock_to_root, path)?;
+    let trimmed = relative.trim_matches('/');
+    let (bucket, rest) = if !scope.bucket.is_empty() {
+        (scope.bucket.clone(), trimmed)
+    } else {
+        let (bucket, rest) = trimmed.split_once('/').unwrap_or((trimmed, ""));
+        if bucket.is_empty() {
+            return Err(
+                "select a bucket first: this connection lists buckets at its root, so a \
+                 public link domain can only be bound per bucket"
+                    .to_string(),
+            );
+        }
+        (bucket.to_string(), rest)
+    };
+    let key = [scope.prefix.trim_matches('/'), rest.trim_matches('/')]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("/");
+    Ok(S3ObjectKey {
+        bucket,
+        relative: trimmed.to_string(),
+        key,
+    })
+}
+
+/// Builds a custom-domain public link: `origin + "/" + percent-encoded
+/// in-bucket key`. The key is encoded segment-wise so `/` separators survive.
+fn custom_public_link_url(origin: &str, key: &str) -> String {
+    let mut url = origin.trim_end_matches('/').to_string();
+    for segment in key.trim_matches('/').split('/').filter(|segment| !segment.is_empty()) {
+        url.push('/');
+        url.push_str(&percent_encode_segment(segment));
+    }
+    url
+}
+
+/// `files/publicLink` for a bucket with a bound custom public domain.
+///
+/// Only reached when no expiry and no signed response-header options were
+/// requested — those keep the S3 presign path (`operations/publiclink` /
+/// `backend/command link`), because a plain custom-domain URL cannot sign
+/// them. The object is stat'ed first, mirroring rclone's own `PublicLink`
+/// contract: missing objects and directories fail here instead of yielding
+/// a dead short link.
+pub async fn public_link_bucket_domain(
+    client: &RcClient,
+    fs: &str,
+    origin: &str,
+    object: &S3ObjectKey,
+) -> Result<String, String> {
+    let display = object.relative.trim_matches('/');
+    if display.is_empty() || object.key.trim_matches('/').is_empty() {
+        return Err("Failed to presign '': can't share a bucket or connection root".to_string());
+    }
+    let response = client
+        .operations_stat(fs, &object.relative)
+        .await
+        .map_err(|error| format!("Failed to presign '{display}': {error}"))?;
+    let item = response.get("item").filter(|item| !item.is_null());
+    let Some(item) = item else {
+        return Err(format!("Failed to presign '{display}': path does not exist"));
+    };
+    if item.get("IsDir").and_then(Value::as_bool).unwrap_or(false) {
+        return Err(format!(
+            "Failed to presign '{display}': can't share directories"
+        ));
+    }
+    Ok(custom_public_link_url(origin, &object.key))
+}
+
 /// `files/index` (rclone v1.76 `operations/index`): write static directory
 /// listings into the tree rooted at `remote`. Runs unbounded — indexing a
 /// deep tree walks and uploads one file per directory, well past the rc
@@ -2707,6 +2859,10 @@ mod tests {
     async fn phase_b_gates_refuse_before_any_rc_call() {
         let client = dead_client();
         let locked = "/srv/data";
+        let scope = S3BucketScope {
+            bucket: "media".to_string(),
+            prefix: String::new(),
+        };
         // 遍历逃逸：七类操作的入口 gate 都在 HTTP 之前拒绝（policy 的
         // sanitize 先于锁检查，Phase A 同语义）。
         let escaped = vec![
@@ -2728,6 +2884,7 @@ mod tests {
             public_link(&client, "dbx:", "../e", locked, true, None)
                 .await
                 .unwrap_err(),
+            s3_object_key(&scope, "../e", locked, true).unwrap_err(),
         ];
         for error in escaped {
             assert!(
@@ -2764,6 +2921,12 @@ mod tests {
                 "listing vocabulary must pass the gate, got: {error}"
             );
         }
+        // The per-bucket domain resolver shares the same gate: listing
+        // vocabulary passes it (bucket scope keeps the bucket name).
+        let object = s3_object_key(&scope, "/etc/x", locked, true)
+            .expect("listing vocabulary passes the gate");
+        assert_eq!(object.bucket, "media");
+        assert_eq!(object.relative, "etc/x");
         // 反斜杠 `..` 逃逸拼写同样在 HTTP 之前拒绝（issue #80 修复后的
         // 红线）；字面反斜杠名自该修复起放行。
         let error = delete_file(&client, "dbx:", "a\\..\\..\\b", "", false)
@@ -3078,6 +3241,117 @@ mod tests {
             error.contains("doesn't support public links"),
             "expire 透传不得破坏 rc 契约: {error}"
         );
+    }
+
+    #[test]
+    fn normalize_public_domain_defaults_https_and_rejects_paths() {
+        assert_eq!(normalize_public_domain("").unwrap(), "", "empty clears");
+        assert_eq!(
+            normalize_public_domain("cdn.example.com/").unwrap(),
+            "https://cdn.example.com"
+        );
+        assert_eq!(
+            normalize_public_domain("http://cdn.example.com//").unwrap(),
+            "http://cdn.example.com"
+        );
+        for raw in [
+            "https://cdn.example.com/path",
+            "cdn.example.com?token=1",
+            "cdn.example.com#frag",
+            "cdn example.com",
+            "https://",
+        ] {
+            let error = normalize_public_domain(raw).expect_err(raw);
+            assert!(error.contains("domain"), "{raw}: {error}");
+        }
+    }
+
+    #[test]
+    fn s3_object_key_resolves_scoped_and_namespace_buckets() {
+        let scoped = S3BucketScope {
+            bucket: "media".to_string(),
+            prefix: "team/library".to_string(),
+        };
+        let object = s3_object_key(&scoped, "dir/a b.txt", "", false).unwrap();
+        assert_eq!(object.bucket, "media");
+        assert_eq!(object.relative, "dir/a b.txt");
+        assert_eq!(object.key, "team/library/dir/a b.txt");
+
+        let namespace = S3BucketScope {
+            bucket: String::new(),
+            prefix: String::new(),
+        };
+        let object = s3_object_key(&namespace, "/media/dir/a.txt", "", false).unwrap();
+        assert_eq!(object.bucket, "media");
+        assert_eq!(object.relative, "media/dir/a.txt");
+        assert_eq!(object.key, "dir/a.txt", "bucket segment is not part of the key");
+
+        let error = s3_object_key(&namespace, "", "", false).unwrap_err();
+        assert!(error.contains("select a bucket"), "{error}");
+    }
+
+    #[test]
+    fn custom_public_link_url_encodes_each_key_segment() {
+        assert_eq!(
+            custom_public_link_url(
+                "https://cdn.example.com",
+                "team/library/docs/a b#c/中文.txt"
+            ),
+            "https://cdn.example.com/team/library/docs/a%20b%23c/%E4%B8%AD%E6%96%87.txt"
+        );
+        // Keys are encoded segment-wise: separators survive, every other
+        // non-unreserved byte becomes %XX (issue #113).
+        assert_eq!(
+            custom_public_link_url("http://cdn.example.com/", "a+b&c.txt"),
+            "http://cdn.example.com/a%2Bb%26c.txt"
+        );
+    }
+
+    #[tokio::test]
+    async fn live_bucket_domain_link_links_files_and_rejects_directories() {
+        let Some(live) = Live::start().await else { return };
+        write_bytes(&live.client, &live.fs, "share me.txt", b"share")
+            .await
+            .unwrap();
+        let file = S3ObjectKey {
+            bucket: "media".to_string(),
+            relative: "share me.txt".to_string(),
+            key: "photos/share me.txt".to_string(),
+        };
+        let url = public_link_bucket_domain(
+            &live.client,
+            &live.fs,
+            "https://cdn.example.com",
+            &file,
+        )
+        .await
+        .unwrap();
+        assert_eq!(url, "https://cdn.example.com/photos/share%20me.txt");
+
+        // Directories and missing objects must fail the same way the rc
+        // presign would, instead of handing out a dead short link.
+        mkdir(&live.client, &live.fs, "shared-dir", "", false)
+            .await
+            .unwrap();
+        let dir = S3ObjectKey {
+            bucket: "media".to_string(),
+            relative: "shared-dir".to_string(),
+            key: "photos/shared-dir".to_string(),
+        };
+        let error = public_link_bucket_domain(&live.client, &live.fs, "https://cdn.example.com", &dir)
+            .await
+            .unwrap_err();
+        assert!(error.contains("can't share directories"), "{error}");
+        let missing = S3ObjectKey {
+            bucket: "media".to_string(),
+            relative: "missing.txt".to_string(),
+            key: "photos/missing.txt".to_string(),
+        };
+        let error =
+            public_link_bucket_domain(&live.client, &live.fs, "https://cdn.example.com", &missing)
+                .await
+                .unwrap_err();
+        assert!(error.contains("does not exist"), "{error}");
     }
 
     // -- files/readRange（区间纯逻辑） ---------------------------------------

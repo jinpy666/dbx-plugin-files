@@ -128,6 +128,7 @@ import { decideBootRestoreRetry } from "./lib/bootRestoreRetry";
 import { TRANSPORT_PROBE_TIMEOUT_MS, useTransportWatch } from "./lib/useTransportWatch";
 import { createNavGuard } from "./lib/navGuard";
 import { resolveToolbarTarget } from "./lib/toolbarTarget";
+import { S3_FAMILY_PROTOCOL_IDS } from "./lib/rcloneServices";
 import { validateFileName } from "./lib/fileName";
 import { runBatchTasks } from "./lib/batchRunner";
 import { createChunkHoldback, createListStreamBrowse, ListStreamPartialError, type ListStreamAck, type ListStreamBrowse, type ListStreamChunk, type ListStreamResult } from "./lib/listStream";
@@ -141,6 +142,8 @@ type MenuAction =
   | "syncDir" | "copyDir" | "copy" | "move" | "extract" | "archiveContents" | "compress"
   // 对标 rclone-dashboard：目录体积统计（files/size）与公开链接（files/publicLink）
   | "computeSize" | "copyPublicLink" | "copyPublicLinkExpiring" | "copyPublicLinkHeaders"
+  // S3 兼容协议桶级外链域名绑定（issue #113，不含原生 gcs）
+  | "bucketDomain"
   // POSIX 权限修改（files/chmod，issue #97，仅 SFTP）
   | "chmod"
   // rclone 深度能力：SUM 校验文件 / 清理空目录 / 目录内容比对（files/check）
@@ -4652,6 +4655,9 @@ function menuAction(action: MenuAction) {
     case "copyPublicLinkHeaders":
       void copyPublicLink(entry, side, true, true);
       break;
+    case "bucketDomain":
+      void openBucketDomain(entry, side);
+      break;
     case "entryInfo":
       void openEntryInfo(entry, side);
       break;
@@ -4825,6 +4831,62 @@ async function applyChmod() {
     showError(cause, chmodSide.value);
   } finally {
     chmodSaving.value = false;
+  }
+}
+
+/** issue #113：S3 兼容协议按桶绑定公开外链域名（公开空间）。gcs 走原生
+ * 后端，暂不纳入；菜单还要排除本地文件栏。 */
+function supportsBucketDomain(protocol?: string) {
+  return Boolean(protocol && protocol !== "gcs" && S3_FAMILY_PROTOCOL_IDS.has(protocol));
+}
+
+const bucketDomainOpen = ref(false);
+const bucketDomainEntry = ref<FileEntry | null>(null);
+const bucketDomainSide = ref<PaneSide>("left");
+const bucketDomainBucket = ref("");
+const bucketDomainValue = ref("");
+const bucketDomainSaving = ref(false);
+const bucketDomainError = ref("");
+
+async function openBucketDomain(entry: FileEntry, side: PaneSide) {
+  const id = sideConnectionId(side) ?? connectionId.value;
+  try {
+    const result = await call<{ bucket: string; domain: string }>("files/bucketDomain", {
+      connectionId: id,
+      path: entry.path,
+    });
+    bucketDomainEntry.value = entry;
+    bucketDomainSide.value = side;
+    bucketDomainBucket.value = result.bucket;
+    bucketDomainValue.value = result.domain;
+    bucketDomainError.value = "";
+    bucketDomainOpen.value = true;
+  } catch (cause) {
+    showError(cause, side);
+  }
+}
+
+async function saveBucketDomain() {
+  const entry = bucketDomainEntry.value;
+  if (!entry || bucketDomainSaving.value) return;
+  const id = sideConnectionId(bucketDomainSide.value) ?? connectionId.value;
+  bucketDomainSaving.value = true;
+  bucketDomainError.value = "";
+  try {
+    const result = await call<{ bucket: string; domain: string }>("files/bucketDomainSet", {
+      connectionId: id,
+      path: entry.path,
+      domain: bucketDomainValue.value.trim(),
+    });
+    bucketDomainOpen.value = false;
+    showNotice(result.domain
+      ? t("bucketDomainSaved", { bucket: result.bucket })
+      : t("bucketDomainCleared", { bucket: result.bucket }));
+  } catch (cause) {
+    bucketDomainError.value = errorMessage(cause);
+    showError(cause, bucketDomainSide.value);
+  } finally {
+    bucketDomainSaving.value = false;
   }
 }
 
@@ -6156,6 +6218,7 @@ onBeforeUnmount(() => {
         <button v-if="capabilities?.presign" role="menuitem" @click="menuAction('copyPublicLink')"><Link /> {{ t("copyPublicLink") }}</button>
         <button v-if="capabilities?.presign" role="menuitem" @click="menuAction('copyPublicLinkExpiring')"><Link /> {{ t("copyPublicLinkExpiring") }}</button>
         <button v-if="capabilities?.presign && capabilities?.scheme === 's3' && contextMenu.entry.kind === 'file'" role="menuitem" @click="menuAction('copyPublicLinkHeaders')"><Link /> {{ t("copyPublicLinkHeaders") }}</button>
+        <button v-if="supportsBucketDomain(connection.protocol) && sideConnectionId(contextMenu.side) !== LOCAL_CONNECTION_ID" role="menuitem" @click="menuAction('bucketDomain')"><Link2 /> {{ t("bucketDomainMenu") }}</button>
         <button v-if="capabilities?.chmod && canWrite" role="menuitem" @click="menuAction('chmod')"><ShieldCheck /> {{ t("chmodMenu") }}</button>
       </template>
     </div>
@@ -6286,6 +6349,31 @@ onBeforeUnmount(() => {
       <div class="wb-chmod-presets">
         <button v-for="preset in ['644', '755', '600', '700']" :key="preset" type="button" @click="chmodMode = preset">{{ preset }}</button>
       </div>
+    </ConfirmDialog>
+
+    <!-- S3 兼容协议桶级外链域名绑定（issue #113；仅公开空间，留空保存即清除）。 -->
+    <ConfirmDialog
+      :open="bucketDomainOpen"
+      :title="t('bucketDomainTitle')"
+      :body="t('bucketDomainBody', { bucket: bucketDomainBucket })"
+      :confirm-label="t('bucketDomainSave')"
+      :cancel-label="t('cancel')"
+      :busy="bucketDomainSaving"
+      :warning="bucketDomainError"
+      @confirm="saveBucketDomain"
+      @cancel="bucketDomainOpen = false"
+    >
+      <label class="wb-dialog-field">
+        <span>{{ t("bucketDomainLabel") }}</span>
+        <input
+          v-model="bucketDomainValue"
+          type="text"
+          placeholder="cdn.example.com"
+          :disabled="bucketDomainSaving"
+          @keydown.enter.prevent="saveBucketDomain"
+        />
+      </label>
+      <p class="wb-settings-help">{{ t("bucketDomainHint") }}</p>
     </ConfirmDialog>
 
     <!-- 文件详情面板（files/info #98 + metadata 编辑 #100）。 -->

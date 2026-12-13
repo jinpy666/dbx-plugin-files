@@ -274,7 +274,9 @@ connectionId `__local__`——按需合成的 root=`/` fs 连接（可写、可�
 | `files/chmod` | `connectionId`、`path`、`mode` | `{success:true}`（issue #97）。`mode` 为八进制字符串（`"0644"`）或数字（`420`），上限 `0o7777`，与 ssh 插件 `sftp/chmod` 同形。仅 rclone `sftp` 后端（`files/capabilities.chmod`）可用，其余后端 -32000。实现走 fork 的 `backend/command command=chmod arg=[path,mode]`（sftp 后端新增 `fs.Commander`，内部 `sftp.Client.Chmod`）。**上传/建目录后自动继承**目标目录权限位：文件 `parent & 0o666`、目录 `parent & 0o777`（父目录 mode 经 fork 的 `command=stat` 读取并缓存 60s）；继承失败只发 `files/chmod/warning` 事件，不阻断上传/建目录 |
 | `files/capabilities` | — | `{copy:bool,rename:bool,presign:bool,write:bool,metadataWrite:bool,chmod:bool,…}`（`info().capability()` 透出 + rc `Features` 实况，前端按能力显隐；`metadataWrite` 仅 S3 家族且 `WriteMetadata`+`UserMetadata` 均为真；`chmod` 仅 `sftp`） |
 | `files/size` | `path` | `{count,bytes}`（lister 聚合） |
-| `files/publicLink` | `path`、`expireSecs?` | `{url}`；后端不支持时 -32000 |
+| `files/bucketDomain` | `connectionId`、`path` | `{bucket,domain}`（issue #113）。仅 S3 兼容协议（s3/oss/cos/obs/qiniu/r2/wasabi/spaces/scaleway/idrive/us3/ecloud/nos/bos/tos/ks3，不含原生 gcs）；按 path 解析所属桶（Bucket 字段 + Root path 组成桶/前缀；二者皆空时取路径首段），读取插件本地 `bucket_domains.json` 的绑定（未绑定返回空串） |
+| `files/bucketDomainSet` | `connectionId`、`path`、`domain` | `{bucket,domain}`（issue #113）。绑定/清除（`domain` 空串）该桶的公开外链域名；域名规范化（默认 `https://`、拒绝 path/query/fragment/空白），写入插件本地 `bucket_domains.json`（按连接+桶隔离） |
+| `files/publicLink` | `path`、`expireSecs?` | `{url}`；后端不支持时 -32000。S3 兼容连接已绑定桶外链域名且未传 `expireSecs`/`options` 时，先 stat 校验对象（目录/缺失按 rclone 语义报错），返回 `https://<域名>/<桶内路径+对象 key>`（逐段百分号编码）；其余情况保持 `operations/publiclink` / `backend/command link` 预签名 |
 | `files/quickPaths` | — | `{paths:[{key,path}]}`；工作台路径栏快速目录下拉（原 chips 行已并入下拉）。仅 fs 协议（root 为 `/` 即整盘、且未锁 root；OpenDAL fs 的 root 必填，无法「未配置」）透出 `home/desktop/downloads/documents/pictures`（逐个 stat 校验，缺失目录不出现）；其余协议与受限连接只返回 `{key:"root",path:"/"}` |
 
 （`About` 删除——OpenDAL 无容量 API，前端隐藏入口。）

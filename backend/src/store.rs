@@ -16,6 +16,8 @@
 //!   atomic rewrite;
 //! - `runs.json`       — schedule run history, ring-capped at
 //!   `scheduler::model::SCHEDULE_RUN_HISTORY_LIMIT` (500);
+//! - `bucket_domains.json` — per-connection bucket → public-link domain map
+//!   (issue #113), non-sensitive, whole-object atomic rewrite;
 //! - `audit.jsonl`     — append-only write-op audit log, one JSON object per
 //!   line: `{"time":"RFC3339","connectionId","action","target","result"[,"source"]}`.
 //!
@@ -130,6 +132,61 @@ impl Store {
     /// Rewrites `prefs.json` atomically (tmp file + rename).
     pub fn save_prefs(&self, prefs: &Value) -> Result<(), String> {
         self.write_json_atomic("prefs.json", prefs)
+    }
+
+    // -- bucket_domains.json ------------------------------------------------
+
+    /// Reads the custom public-link domain bound to one bucket under a
+    /// connection (issue #113). Missing file/entry or malformed shapes → None.
+    pub fn bucket_domain(&self, connection_id: &str, bucket: &str) -> Option<String> {
+        let _guard = persist_lock();
+        self.read_json("bucket_domains.json")
+            .and_then(|value| {
+                value
+                    .get(connection_id)?
+                    .get(bucket)?
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .filter(|domain| !domain.trim().is_empty())
+    }
+
+    /// Binds (or clears, for an empty `domain`) the public-link domain for one
+    /// bucket under a connection. Whole-object atomic rewrite under the shared
+    /// persist lock; empty connection maps are pruned.
+    pub fn set_bucket_domain(
+        &self,
+        connection_id: &str,
+        bucket: &str,
+        domain: &str,
+    ) -> Result<(), String> {
+        let _guard = persist_lock();
+        let mut value = self
+            .read_json("bucket_domains.json")
+            .filter(Value::is_object)
+            .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+        let object = value.as_object_mut().expect("filtered to object");
+        let domain = domain.trim();
+        if domain.is_empty() {
+            if let Some(connection) = object.get_mut(connection_id).and_then(Value::as_object_mut) {
+                connection.remove(bucket);
+                if connection.is_empty() {
+                    object.remove(connection_id);
+                }
+            }
+        } else {
+            let connection = object
+                .entry(connection_id.to_string())
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+            if !connection.is_object() {
+                *connection = Value::Object(serde_json::Map::new());
+            }
+            connection
+                .as_object_mut()
+                .expect("shape normalized")
+                .insert(bucket.to_string(), Value::String(domain.to_string()));
+        }
+        self.write_json_atomic("bucket_domains.json", &value)
     }
 
     // -- transfers.json -----------------------------------------------------
@@ -535,6 +592,49 @@ mod tests {
             .save_prefs(&serde_json::json!({ "pageSize": 100 }))
             .unwrap();
         assert_eq!(store.load_prefs()["pageSize"], 100);
+    }
+
+    #[test]
+    fn bucket_domains_roundtrip_isolate_and_clear() {
+        let (store, dir) = store();
+        let file = dir.path().join("bucket_domains.json");
+        assert_eq!(store.bucket_domain("c1", "media"), None, "missing file → None");
+
+        store
+            .set_bucket_domain("c1", "media", "https://cdn.example.com")
+            .unwrap();
+        assert_eq!(
+            store.bucket_domain("c1", "media").as_deref(),
+            Some("https://cdn.example.com")
+        );
+        // Per-connection and per-bucket isolation.
+        assert_eq!(store.bucket_domain("c2", "media"), None);
+        assert_eq!(store.bucket_domain("c1", "photos"), None);
+
+        store.set_bucket_domain("c2", "media", "cdn.other.com").unwrap();
+        assert_eq!(
+            store.bucket_domain("c2", "media").as_deref(),
+            Some("cdn.other.com")
+        );
+
+        // Clearing prunes the bucket and then the empty connection map.
+        store.set_bucket_domain("c1", "media", "").unwrap();
+        assert_eq!(store.bucket_domain("c1", "media"), None);
+        let map: Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(map, serde_json::json!({ "c2": { "media": "cdn.other.com" } }));
+    }
+
+    #[test]
+    fn bucket_domains_tolerate_malformed_files() {
+        let (store, dir) = store();
+        std::fs::write(dir.path().join("bucket_domains.json"), b"{not json").unwrap();
+        assert_eq!(store.bucket_domain("c1", "media"), None);
+        store.set_bucket_domain("c1", "media", "cdn.example.com").unwrap();
+        assert_eq!(
+            store.bucket_domain("c1", "media").as_deref(),
+            Some("cdn.example.com")
+        );
     }
 
     #[test]

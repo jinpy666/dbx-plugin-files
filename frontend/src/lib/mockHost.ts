@@ -98,6 +98,9 @@ export function installMockHost() {
   // 供设置弹窗「下载/打开方式」分类与平台预设 chips 走查（默认仍模拟 web 宿主）。
   const demoLocal = params.get("local") === "1";
   const demoPlatform = params.get("platform") ?? "macos";
+  // Issue #113：?protocol=oss 等让工作台 context 暴露 S3 兼容协议，供桶级
+  // 外链域名菜单/弹窗走查（真实宿主由连接记录提供 protocol）。
+  const demoProtocol = params.get("protocol") ?? "fs";
 
   // ---- 虚拟文件树 ---------------------------------------------------------
   const tree = new Map<string, MockEntry>();
@@ -251,6 +254,13 @@ export function installMockHost() {
   };
   const treeFor = (id: unknown) => storageFor(id).tree;
   const contentsFor = (id: unknown) => storageFor(id).contents;
+  // Issue #113: bucket → custom public-link domain bindings, keyed by
+  // connection + bucket like the real sidecar's bucket_domains.json.
+  const bucketDomains = new Map<string, string>();
+  const bucketDomainKey = (connectionId: unknown, path: string) => {
+    const bucket = path.split("/").filter(Boolean)[0] ?? "mock-bucket";
+    return { bucket, key: `${connectionIdOf(connectionId)}\u0000${bucket}` };
+  };
 
   // 对齐 lifecycle 的必填字段与 custom JSON 形状；只保留 id/策略，不存凭据。
   function parseConnection(payload: Record<string, unknown>) {
@@ -562,6 +572,21 @@ export function installMockHost() {
         const expireSecs = typeof p.expireSecs === "number" ? p.expireSecs : undefined;
         const query = expireSecs !== undefined ? `&ExpireSecs=${expireSecs}` : "";
         return { url: `https://mock.example/presigned${path}?X-Expires=audit${query}` };
+      }
+      case "files/bucketDomain": {
+        const path = str("path");
+        assertOk(path);
+        const { bucket, key } = bucketDomainKey(p.connectionId, path);
+        return { bucket, domain: bucketDomains.get(key) ?? "" };
+      }
+      case "files/bucketDomainSet": {
+        const path = str("path");
+        assertOk(path);
+        const { bucket, key } = bucketDomainKey(p.connectionId, path);
+        const domain = typeof p.domain === "string" ? p.domain.trim() : "";
+        if (domain) bucketDomains.set(key, domain);
+        else bucketDomains.delete(key);
+        return { bucket, domain };
       }
       case "files/index": {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -1414,7 +1439,7 @@ export function installMockHost() {
   };
   let context: Record<string, unknown> = {
     connectionId: "mock-conn",
-    connection: { name: "Mock Storage", host: "mock.local", readOnly, protocol: "fs" },
+    connection: { name: "Mock Storage", host: "mock.local", readOnly, protocol: demoProtocol },
   };
   let currentLocale = params.get("locale") ?? "zh-CN";
   let currentTheme = theme;
