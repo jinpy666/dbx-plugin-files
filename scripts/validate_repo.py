@@ -98,6 +98,43 @@ def check_error_contract_parity() -> None:
             )
 
 
+
+
+def check_mcp_manifest_parity(manifest: dict) -> int:
+    """manifest.json 的 mcp 贡献声明必须与 backend/src/mcp/definitions.rs 的工具清单一致。"""
+    mcp_contribs = [c for c in manifest.get("contributions", []) if c.get("type") == "mcp"]
+    if len(mcp_contribs) != 1:
+        fail(f"expected exactly 1 mcp contribution in manifest.json, got {len(mcp_contribs)}")
+    mcp = mcp_contribs[0]
+    if mcp.get("external_tools") is not True:
+        fail("mcp contribution must declare external_tools: true")
+    toolset_ids = {ts["id"] for ts in mcp.get("toolsets", []) if isinstance(ts, dict) and "id" in ts}
+    declared = mcp.get("tools")
+    if not isinstance(declared, dict) or not declared:
+        fail("mcp contribution must declare tools with access levels")
+
+    for name, spec in declared.items():
+        if not isinstance(spec, dict) or spec.get("access") not in ("read", "write", "full"):
+            fail(f"mcp tool {name!r} must declare access in (read, write, full)")
+        ts = spec.get("toolset")
+        if ts is not None and ts not in toolset_ids:
+            fail(f"mcp tool {name!r} references undeclared toolset {ts!r}")
+
+    defs_rs = (ROOT / "backend/src/mcp/definitions.rs").read_text(encoding="utf-8")
+    backend_tools = set(re.findall(r'"name":\s*"((?:files|schedule)_[a-z0-9_]+)"', defs_rs))
+    if not backend_tools:
+        fail("failed to extract MCP tool names from backend/src/mcp/definitions.rs")
+
+    manifest_tools = set(declared.keys())
+    missing = sorted(backend_tools - manifest_tools)
+    extra = sorted(manifest_tools - backend_tools)
+    if missing:
+        fail(f"backend MCP tools missing from manifest.json mcp.tools: {missing}")
+    if extra:
+        fail(f"manifest.json mcp.tools lists unknown backend tools: {extra}")
+    return len(manifest_tools)
+
+
 def main() -> int:
     manifest_path = ROOT / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -145,10 +182,12 @@ def main() -> int:
 
     method_count = check_backend_method_parity()
     check_error_contract_parity()
+    mcp_tool_count = check_mcp_manifest_parity(manifest)
 
     print(f"PASS repository identity: {manifest['id']} {version}; standalone paths and vendored SDK present")
     print(f"PASS backend method parity: {method_count} dispatch arms == GOLDEN_BACKEND_METHODS")
     print(f"PASS error contract parity: {len(ERROR_CONTRACT_PAIRS)} heal-chain error literals pinned on both sides")
+    print(f"PASS mcp manifest parity: {mcp_tool_count} tools declared in manifest.json == definitions.rs")
     return 0
 
 
