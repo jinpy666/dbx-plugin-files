@@ -10,7 +10,7 @@
   "homepage": "https://github.com/jinpy666/dbx-plugin-files",
   "icon": "assets/plugin.svg",
   "engines": {
-    "dbx": ">=0.5.77",
+    "dbx": ">=0.6.57",
     "host_api": ">=1.0.0"
   },
   "permissions": [
@@ -1568,6 +1568,108 @@
         "rename",
         "mkdir"
       ]
+    },
+    {
+      "type": "mcp",
+      "id": "io.dbx.files.mcp",
+      "description": "Scan, browse, write, sync, and schedule operations across local and rclone-backed storage connections.",
+      "external_tools": true,
+      "toolsets": [
+        {
+          "id": "browse",
+          "title": "Browse & Scan",
+          "description": "Read-only directory scanning, pagination cursors, and quick paths."
+        },
+        {
+          "id": "mutate",
+          "title": "Write, Delete & Sync",
+          "description": "Write small files, create directories, rename, two-phase delete/purge, and sync directories."
+        },
+        {
+          "id": "schedule",
+          "title": "Scheduled Tasks",
+          "description": "Inspect, create, trigger, and remove cron-driven rclone sync/copy/bisync tasks."
+        },
+        {
+          "id": "ui",
+          "title": "Workbench UI",
+          "description": "Focus panels, navigate paths, select rows, and inspect workbench state."
+        }
+      ],
+      "tools": {
+        "files_scan_digest": {
+          "toolset": "browse",
+          "access": "read"
+        },
+        "files_cursor_next": {
+          "toolset": "browse",
+          "access": "read"
+        },
+        "files_ui_quick_paths": {
+          "toolset": "browse",
+          "access": "read"
+        },
+        "files_ui_focus": {
+          "toolset": "ui",
+          "access": "read"
+        },
+        "files_ui_search": {
+          "toolset": "ui",
+          "access": "read"
+        },
+        "files_ui_select": {
+          "toolset": "ui",
+          "access": "read"
+        },
+        "files_ui_state": {
+          "toolset": "ui",
+          "access": "read"
+        },
+        "files_write": {
+          "toolset": "mutate",
+          "access": "write"
+        },
+        "files_mkdir": {
+          "toolset": "mutate",
+          "access": "write"
+        },
+        "files_rename": {
+          "toolset": "mutate",
+          "access": "full"
+        },
+        "files_delete": {
+          "toolset": "mutate",
+          "access": "full"
+        },
+        "files_purge": {
+          "toolset": "mutate",
+          "access": "full"
+        },
+        "files_sync": {
+          "toolset": "mutate",
+          "access": "full"
+        },
+        "schedule_list": {
+          "toolset": "schedule",
+          "access": "read"
+        },
+        "schedule_history": {
+          "toolset": "schedule",
+          "access": "read"
+        },
+        "schedule_create": {
+          "toolset": "schedule",
+          "access": "write"
+        },
+        "schedule_run_now": {
+          "toolset": "schedule",
+          "access": "full"
+        },
+        "schedule_delete": {
+          "toolset": "schedule",
+          "access": "full"
+        }
+      }
     }
   ],
   "localizations": {
@@ -1897,6 +1999,10 @@
         "io.dbx.files.fs": {
           "label": "存储（rclone）",
           "description": "在 DBX 文件管理器中浏览任意 Files Studio 存储连接。"
+        },
+        "io.dbx.files.mcp": {
+          "label": "文件与对象存储工具",
+          "description": "在本地与 rclone 存储连接上扫描、浏览、写入、同步文件及管理定时任务"
         }
       }
     },
@@ -2226,6 +2332,10 @@
         "io.dbx.files.fs": {
           "label": "儲存（rclone）",
           "description": "在 DBX 檔案管理員中瀏覽任意 Files Studio 儲存連線。"
+        },
+        "io.dbx.files.mcp": {
+          "label": "檔案與物件儲存工具",
+          "description": "在本機與 rclone 儲存連線上掃描、瀏覽、寫入、同步檔案及管理排程任務"
         }
       }
     },
@@ -2555,6 +2665,10 @@
         "io.dbx.files.fs": {
           "label": "Storage (rclone)",
           "description": "Browse any Files Studio storage connection in the DBX file manager."
+        },
+        "io.dbx.files.mcp": {
+          "label": "Files & Storage Tools",
+          "description": "Scan, browse, write, sync, and schedule operations across local and rclone-backed storage connections."
         }
       }
     },
@@ -2884,6 +2998,10 @@
         "io.dbx.files.fs": {
           "label": "Almacenamiento (rclone)",
           "description": "Explore cualquier conexión de almacenamiento de Files Studio en el administrador de archivos de DBX."
+        },
+        "io.dbx.files.mcp": {
+          "label": "Herramientas de archivos y almacenamiento",
+          "description": "Explora, escribe, sincroniza y programa operaciones en conexiones locales y de almacenamiento rclone."
         }
       }
     },
@@ -3213,6 +3331,10 @@
         "io.dbx.files.fs": {
           "label": "Archiviazione (rclone)",
           "description": "Sfoglia qualsiasi connessione di archiviazione di Files Studio nel gestore file di DBX."
+        },
+        "io.dbx.files.mcp": {
+          "label": "Strumenti file e archiviazione",
+          "description": "Scansiona, sfoglia, scrivi, sincronizza e pianifica operazioni su connessioni locali e rclone."
         }
       }
     },
@@ -3542,6 +3664,10 @@
         "io.dbx.files.fs": {
           "label": "ストレージ（rclone）",
           "description": "DBX ファイルマネージャーで Files Studio の任意のストレージ接続を閲覧します。"
+        },
+        "io.dbx.files.mcp": {
+          "label": "ファイル・ストレージツール",
+          "description": "ローカルおよび rclone ストレージ接続でスキャン、閲覧、書き込み、同期、スケジュール管理を行います。"
         }
       }
     },
@@ -3871,6 +3997,10 @@
         "io.dbx.files.fs": {
           "label": "Armazenamento (rclone)",
           "description": "Navegue por qualquer conexão de armazenamento do Files Studio no gerenciador de arquivos do DBX."
+        },
+        "io.dbx.files.mcp": {
+          "label": "Ferramentas de arquivos e armazenamento",
+          "description": "Escaneie, navegue, escreva, sincronize e agende operações em conexões locais e rclone."
         }
       }
     }

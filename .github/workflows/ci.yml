@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  PLUGIN_CLI_VERSION: "0.1.3"
+  PLUGIN_CLI_VERSION: "0.1.11"
   # aws-lc-sys (via opendal → reqwest → rustls) falls back to its bundled
   # prebuilt NASM objects when the assembler is missing on the MSVC toolchain;
   # harmless on every other OS.
