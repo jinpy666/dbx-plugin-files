@@ -18,7 +18,7 @@
   "source": "https://github.com/jinpy666/dbx-plugin-files",
   "homepage": "https://github.com/jinpy666/dbx-plugin-files",
   "license": "MIT",
-  "releaseNotes": "正式版（0.1.100）。相对 v0.1.99：rclone 引擎升级至 v1.76.0-dbx.1——新增 dosya/kdrive 通用协议，S3 厂商改为表单预设（协议下拉 87 项，旧协议值保留兼容），SFTP 多线程上传、SMB workstation、S3 响应头覆盖（files/publicLink.options），目录清单改走 operations/index；文件表新增列表/图标平铺视图与 32–96px 图标缩放（偏好持久化，平铺按行虚拟滚动，选中/拖拽/右键/键盘语义不变）；frontend 依赖批量升级，TypeScript 保持 6.x 以兼容 vue-tsc；修复平铺行高、缩放后滚动位置与滑块提交语义。（#105、#108、#109）",
+  "releaseNotes": "预发布（0.1.101-beta.1）。相对 v0.1.100：S3 兼容协议（s3/oss/cos/obs/qiniu/r2 等 16 种）支持按桶绑定自定义外链域名，工作台右键「外链域名…」配置，复制公开链接自动改用绑定域名（公开空间首版，#113）；阿里云 OSS 大目录按 200 条分页流式列举，首批可见更快（#110）；修复 Ceph RGW 等经反代部署的 S3 连接 SignatureDoesNotMatch——provider=Other/Ceph 禁签 accept-encoding，S3 厂商预设新增 Ceph（#117）；manifest 声明 DBX MCP 外部工具（浏览/写入/定时任务/UI 四组 18 个工具，engines.dbx 提升至 >=0.6.57，#116）；rust 与 frontend 依赖批量升级（#114、#115）。",
   "localizations": {
     "zh-CN": {
       "name": "Files Studio",
