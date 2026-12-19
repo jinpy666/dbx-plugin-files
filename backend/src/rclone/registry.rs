@@ -1387,6 +1387,9 @@ const S3_ENDPOINT_REQUIRED: &[(&str, &str)] = &[
 const S3_PROVIDER_PRESETS: &[&str] = &[
     "AWS",
     "Minio",
+    // Issue #117：Ceph RGW 部署常见（tx RequestID），upstream yaml 自带
+    // sign_accept_encoding=false quirk（rclone#8206）。
+    "Ceph",
     "Autonomys",
     "Cellar",
     "Infomaniak",
@@ -1495,6 +1498,16 @@ fn s3_family_parameters(connection: &StoredConnection) -> Result<Value, String> 
         insert_str(&mut params, "session_token", &connection.security_token);
     }
     insert_str(&mut params, "endpoint", connection.endpoint.trim());
+    // rclone#8206 兼容（issue #117）：aws-sdk-go-v2（1.68+）把
+    // `accept-encoding` 纳入 v4 签名，RGW 前面的 nginx/CloudFlare 反代改写
+    // 该头后验签失败（SignatureDoesNotMatch）。上游修复
+    // `sign_accept_encoding=false` 只挂 Ceph provider profile，而自定义
+    // endpoint 的通用 S3 与无 yaml 的 bos/tos/ks3 走 `Other`，拿不到该
+    // quirk；所有第三方 S3 工具都不签这个头，对 Other/Ceph 显式回到
+    // 「不签」行为，其余 provider 保持 rclone 原生开关。
+    if matches!(provider, "Other" | "Ceph") {
+        params.insert("sign_accept_encoding".to_string(), Value::Bool(false));
+    }
     if connection.protocol == "s3" {
         // rclone's default is path style (providers Default=true); pin it
         // explicitly so provider-specific defaults cannot drift the
@@ -2480,6 +2493,75 @@ mod tests {
             connection.endpoint = endpoint.into();
             assert_eq!(param_map(&connection)["provider"], provider, "{protocol}");
         }
+    }
+
+    /// Issue #117：aws-sdk-go-v2（rclone 1.68+）把 `accept-encoding` 纳入
+    /// v4 签名；Ceph RGW 前面的 nginx/CloudFlare 反代改写该头后验签失败
+    /// （上游 rclone#8206）。上游修复 `sign_accept_encoding=false` 自
+    /// v1.75.2 起只挂 Ceph provider profile，而自定义 endpoint 的通用 S3
+    /// 走 `provider=Other`，拿不到该 quirk。所有第三方 S3 工具都不签这个
+    /// 头，所以对 Other/Ceph 显式下发 `false`，其余 provider 保持 rclone
+    /// 原生行为。
+    #[test]
+    fn sign_accept_encoding_disabled_for_other_and_ceph() {
+        // auto + 自定义 endpoint -> Other：兼容开关必须显式关闭。
+        let mut connection = fixture("s3");
+        connection.access_key_id = "AK".into();
+        connection.secret_access_key = secret("sk");
+        connection.endpoint = "https://rgw.example.com".into();
+        let params = param_map(&connection);
+        assert_eq!(params["provider"], "Other");
+        assert_eq!(params["sign_accept_encoding"], Value::Bool(false));
+
+        // 显式 Other preset 与骑 Other 签名的 bos/tos/ks3 同样关闭。
+        for (protocol, endpoint) in [
+            ("s3", "https://svc.example.com"),
+            ("bos", "https://s3.bj.bcebos.com"),
+            ("tos", "https://tos-s3-cn-beijing.volces.com"),
+            ("ks3", "https://s3.cn-beijing.ksyuncs.com"),
+        ] {
+            let mut connection = fixture(protocol);
+            if protocol == "s3" {
+                connection.s3_provider = "Other".into();
+            }
+            connection.access_key_id = "AK".into();
+            connection.secret_access_key = secret("sk");
+            connection.endpoint = endpoint.into();
+            let params = param_map(&connection);
+            assert_eq!(params["provider"], "Other", "{protocol}");
+            assert_eq!(
+                params["sign_accept_encoding"],
+                Value::Bool(false),
+                "{protocol} must not sign accept-encoding (rclone#8206)"
+            );
+        }
+
+        // Ceph preset：除 rclone yaml quirk 外显式关闭，行为不依赖 yaml。
+        let mut connection = fixture("s3");
+        connection.access_key_id = "AK".into();
+        connection.secret_access_key = secret("sk");
+        connection.endpoint = "https://rgw.example.com".into();
+        connection.s3_provider = "Ceph".into();
+        let params = param_map(&connection);
+        assert_eq!(params["provider"], "Ceph");
+        assert_eq!(params["sign_accept_encoding"], Value::Bool(false));
+
+        // AWS 路径保持现状：不下发该键。
+        let mut connection = fixture("s3");
+        connection.access_key_id = "AK".into();
+        connection.secret_access_key = secret("sk");
+        let params = param_map(&connection);
+        assert_eq!(params["provider"], "AWS");
+        assert!(params.get("sign_accept_encoding").is_none());
+
+        // 专属 vendor 协议（oss）不触碰该开关，保持 provider yaml 对齐。
+        let mut connection = fixture("oss");
+        connection.access_key_id = "AK".into();
+        connection.secret_access_key = secret("sk");
+        connection.endpoint = "https://oss-cn-hangzhou.aliyuncs.com".into();
+        let params = param_map(&connection);
+        assert_eq!(params["provider"], "Alibaba");
+        assert!(params.get("sign_accept_encoding").is_none());
     }
 
     /// Every vendor quick protocol without a provider default endpoint
@@ -4189,17 +4271,22 @@ mod manifest_matrix {
             "fs" => vec![],
             "s3" => vec![
                 "provider", "access_key_id", "secret_access_key", "endpoint", "region",
-                "force_path_style",
+                "force_path_style", "sign_accept_encoding",
             ],
             "oss" | "obs" => vec!["provider", "access_key_id", "secret_access_key", "endpoint"],
             "qiniu" => vec!["provider", "access_key_id", "secret_access_key", "endpoint"],
             // r2 pins the documented `auto` region; the rest of the vendor
             // profiles are endpoint-addressed with no extra options.
             "r2" => vec!["provider", "access_key_id", "secret_access_key", "endpoint", "region"],
-            "wasabi" | "spaces" | "scaleway" | "idrive" | "us3" | "ecloud" | "nos" | "bos"
-            | "tos" | "ks3" | "autonomys" | "cellar" | "infomaniak" | "neon" | "relaix" => {
+            "wasabi" | "spaces" | "scaleway" | "idrive" | "us3" | "ecloud" | "nos"
+            | "autonomys" | "cellar" | "infomaniak" | "neon" | "relaix" => {
                 vec!["provider", "access_key_id", "secret_access_key", "endpoint"]
             }
+            // bos/tos/ks3 ride the `Other` signature, which pins
+            // `sign_accept_encoding=false` (issue #117, upstream rclone#8206).
+            "bos" | "tos" | "ks3" => vec![
+                "provider", "access_key_id", "secret_access_key", "endpoint", "sign_accept_encoding",
+            ],
             "cos" => vec![
                 "provider", "access_key_id", "secret_access_key", "session_token", "endpoint",
             ],

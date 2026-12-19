@@ -428,6 +428,10 @@
               "value": "Minio"
             },
             {
+              "label": "Ceph (RGW)",
+              "value": "Ceph"
+            },
+            {
               "label": "Autonomys Auto Drive",
               "value": "Autonomys"
             },
@@ -1880,6 +1884,7 @@
                 "auto": "自动（AWS 默认 / 通用 S3）",
                 "AWS": "亚马逊 AWS",
                 "Minio": "MinIO",
+                "Ceph": "Ceph（RGW）",
                 "Autonomys": "Autonomys Auto Drive",
                 "Cellar": "Clever Cloud Cellar",
                 "Infomaniak": "Infomaniak Swiss Backup",
@@ -2209,6 +2214,7 @@
                 "auto": "自動（AWS 預設 / 通用 S3）",
                 "AWS": "Amazon AWS",
                 "Minio": "MinIO",
+                "Ceph": "Ceph（RGW）",
                 "Autonomys": "Autonomys Auto Drive",
                 "Cellar": "Clever Cloud Cellar",
                 "Infomaniak": "Infomaniak Swiss Backup",
@@ -2538,6 +2544,7 @@
                 "auto": "Auto (AWS default / generic S3)",
                 "AWS": "Amazon Web Services",
                 "Minio": "MinIO",
+                "Ceph": "Ceph (RGW)",
                 "Autonomys": "Autonomys Auto Drive",
                 "Cellar": "Clever Cloud Cellar",
                 "Infomaniak": "Infomaniak Swiss Backup",
@@ -2867,6 +2874,7 @@
                 "auto": "Auto (AWS por defecto / S3 genérico)",
                 "AWS": "Amazon Web Services",
                 "Minio": "MinIO",
+                "Ceph": "Ceph (RGW)",
                 "Autonomys": "Autonomys Auto Drive",
                 "Cellar": "Clever Cloud Cellar",
                 "Infomaniak": "Infomaniak Swiss Backup",
@@ -3196,6 +3204,7 @@
                 "auto": "Auto (AWS predefinito / S3 generico)",
                 "AWS": "Amazon Web Services",
                 "Minio": "MinIO",
+                "Ceph": "Ceph (RGW)",
                 "Autonomys": "Autonomys Auto Drive",
                 "Cellar": "Clever Cloud Cellar",
                 "Infomaniak": "Infomaniak Swiss Backup",
@@ -3525,6 +3534,7 @@
                 "auto": "自動（AWS 既定 / 汎用 S3）",
                 "AWS": "Amazon Web Services",
                 "Minio": "MinIO",
+                "Ceph": "Ceph（RGW）",
                 "Autonomys": "Autonomys Auto Drive",
                 "Cellar": "Clever Cloud Cellar",
                 "Infomaniak": "Infomaniak Swiss Backup",
@@ -3854,6 +3864,7 @@
                 "auto": "Auto (AWS padrão / S3 genérico)",
                 "AWS": "Amazon Web Services",
                 "Minio": "MinIO",
+                "Ceph": "Ceph (RGW)",
                 "Autonomys": "Autonomys Auto Drive",
                 "Cellar": "Clever Cloud Cellar",
                 "Infomaniak": "Infomaniak Swiss Backup",
