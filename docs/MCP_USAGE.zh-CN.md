@@ -16,6 +16,53 @@ backend/target/release/dbx-plugin-files --mcp
 stdio 帧上限默认 16 MiB，可用 `DBX_FILES_MCP_STDIO_MAX_LINE` 调整（超限返回
 `-32700` 并点名上限）。
 
+## 宿主内 MCP 贡献点 / 外部 dbx MCP 服务暴露（0.1.101 起）
+
+从 0.1.101 起 `manifest.json` 声明 MCP 贡献点 `io.dbx.files.mcp`
+（`external_tools: true`）。工具本身不变；声明让 DBX 把本插件识别为
+「提供 MCP 工具的插件」，除内置 AI 外，还可经用户授权把工具暴露给外部
+`dbx` MCP 服务（供 Codex / Claude Code 等外部 MCP 客户端连接）。下面的
+工具清单只列 13 个连接 / 工作台类工具；连同 5 个 `schedule_*` 定时任务
+工具共 18 个，完整对照见下表。
+
+| 工具 | 工具组（toolset） | 访问级别（access） | 用途 |
+| --- | --- | --- | --- |
+| `files_scan_digest` | `browse` | `read` | 扫描目录，返回聚合计数/分布/样本与翻页游标 |
+| `files_cursor_next` | `browse` | `read` | 用 cursorId 按批取 locator 行，无需重发条件 |
+| `files_ui_quick_paths` | `browse` | `read` | 连接的快捷路径 |
+| `files_ui_focus` | `ui` | `read` | 聚焦工作台面板 |
+| `files_ui_search` | `ui` | `read` | 把 path 填进工作台并触发导航 |
+| `files_ui_select` | `ui` | `read` | 在文件表里按 path 定位并高亮 |
+| `files_ui_state` | `ui` | `read` | 读 UI intent 结果或最新工作台快照 |
+| `files_write` | `mutate` | `write` | 写小文件（base64，≤4 MiB） |
+| `files_mkdir` | `mutate` | `write` | 建目录 |
+| `files_rename` | `mutate` | `full` | 改名/移动 |
+| `files_delete` | `mutate` | `full` | 删文件（两阶段） |
+| `files_purge` | `mutate` | `full` | 递归清目录（两阶段） |
+| `files_sync` | `mutate` | `full` | 跨连接目录同步/复制 |
+| `schedule_list` | `schedule` | `read` | 计划任务清单 |
+| `schedule_history` | `schedule` | `read` | 计划任务运行历史 |
+| `schedule_create` | `schedule` | `write` | 新建计划任务（两阶段） |
+| `schedule_run_now` | `schedule` | `full` | 立即运行一次（两阶段） |
+| `schedule_delete` | `schedule` | `full` | 删除计划任务（两阶段） |
+
+4 个工具组：`browse`（浏览与扫描）、`ui`（工作台）、`mutate`（写入、
+删除与同步）、`schedule`（定时任务）；访问级别合计 read 9 / write 3 /
+full 6。
+
+**授权**：默认只读——未授权时只有 9 个 `read` 工具暴露给外部 `dbx` MCP
+服务，`write` / `full` 的 9 个工具需在 设置 → MCP → 能力 页的 Files
+Studio 插件卡片上提高授权上限并逐个确认；全局 MCP 策略与插件中心开关
+仍叠加生效。界面路径与文案以实际宿主为准。
+
+**宿主要求**：DBX ≥ 0.6.59（`toolsets` / `tools` 字段自 v0.6.59 起才被
+宿主识别；0.1.100 只要求 ≥ 0.5.77，0.1.101 起收窄）。
+
+**与独立 stdio 模式的差异**：声明不改 stdio 行为。`files_sync` 仅宿主
+桥接可用（stdio 显式拒绝）；`files_ui_*` 与 `schedule_*` 在 stdio 下
+返回 `UNAVAILABLE`；stdio 的 `tools/list` 恒为全量 18 个。细节见
+[MCP 参考](MCP.zh-CN.md)「方式一：宿主内 MCP 贡献点」。
+
 ## 工具清单（13 个，与 smoke 一致）
 
 | 工具 | 用途 |

@@ -3026,3 +3026,228 @@ CDN 域名本身是桶级属性，因此配置放在连接内按桶绑定，而�
 - `node scripts/connection-forms/verify.mjs files`：PASS（177 组合，七语文案）。
 - `pnpm typecheck` / `pnpm test`（810 passed）/ `pnpm build`：通过。
 - `python3 scripts/validate_repo.py`：PASS。
+
+## #116 MCP 外部工具声明（manifest mcp 贡献点，2026-12-19）
+
+**动机**：sidecar 早已实现 `mcp/tools` / `mcp/call`，但 `manifest.json` 没有
+声明 `mcp` 贡献点。宿主只把「backend 入口 + `mcp` 贡献点」兼有的插件识别
+为提供 MCP 工具的插件（宿主 `provides_mcp_tools()`），因此 MCP 设置页没有
+本插件的卡片，外部 `dbx` MCP 服务也不会暴露插件工具。本次补上声明，让
+18 个工具进入外部 `dbx` MCP 服务，并按工具组在设置里分组授权。
+
+**内容**（提交 `918e4657`，4 文件 +172/−3）：
+- `manifest.json` `contributions[]` 新增 `type: "mcp"`、
+  `id: "io.dbx.files.mcp"`、`external_tools: true`；`ai_tools` 未写（宿主
+  缺省 true，内置 AI 面行为不变）；`scope` 省略。
+- `toolsets` 4 组（各含 id / title / description）：`browse`（Browse &
+  Scan）、`mutate`（Write, Delete & Sync）、`schedule`（Scheduled
+  Tasks）、`ui`（Workbench UI）。
+- `tools` 18 项（以工具名为键），每项 `{toolset, access}`，access 分布
+  read 9 / write 3 / full 6；18 个名字与 `backend/src/mcp/definitions.rs`
+  逐项一致，`tools.rs` 均有分发臂。完整对照表见 `docs/MCP.zh-CN.md`
+  「方式一：宿主内 MCP 贡献点」一节。
+- `scripts/validate_repo.py` 新增 `check_mcp_manifest_parity`：恰好 1 个
+  `mcp` 贡献、`external_tools` 为 true、`access` ∈ {read, write, full}、
+  `toolset` 必须引用已声明工具组，且 manifest `tools` 与
+  `definitions.rs` 的工具名集合完全一致（缺失 / 多余均 FAIL）。
+  `validate_repo.py` 自此 4 项 PASS（仓库身份、backend 方法 parity
+  （89 dispatch arms）、错误文案契约、MCP manifest parity（18 工具））。
+- `.github/workflows/ci.yml` / `release.yml`：`PLUGIN_CLI_VERSION`
+  0.1.3 → 0.1.11，使 `dbx-plugin package` 能识别 `mcp` 贡献 schema。
+- 七语文案：贡献点的 label / description 在 `localizations` 七种语言
+  （zh-CN / zh-TW / en / es / it / ja / pt-BR）各一份；工具组 title /
+  description 仅英文。
+- 权限不变：`host.workbench` / `host.events` / `host.binary` /
+  `host.filesystem` / `host.storage` 共 5 项（自 0.1.100 无变化）。
+
+**落地方式**：外部贡献者提交 PR #116，CI 全绿；PR 在 GitHub 上为 CLOSED
+而非 MERGED——维护者把分支 rebase 到 main 后 SSH 直推（`918e4657`，
+2026-12-19），一分钟后在 PR 留言说明：workflow-scope token 无法走 API
+merge。以 main 上的提交为准。
+
+**宿主行为**（宿主 `crates/dbx-core/src/ai/plugin_mcp.rs`）：
+- 三层判定：作者契约（`external_tools: true` + 逐工具 `access`）→ 用户
+  授权（开关、授权上限、逐工具确认 / 关闭）→ 工具级别。
+- 默认只读：没有已保存授权时，声明 `external_tools` 的插件只被授予只读
+  （上限 read）——9 个 read 工具可用，write / full 的 9 个工具高于上限、
+  不出现在 MCP 客户端，需用户提高授权上限并逐个确认。插件中心开关与
+  全局 MCP 策略（工具白名单、执行模式、连接可见范围）仍叠加生效。
+- 配置入口：设置 → MCP → 能力 页的插件卡片（整体开关、授权上限、逐
+  工具启停；首次开启有授权确认）。界面路径与文案随宿主版本可能不同，
+  以实际宿主为准。
+
+**兼容性**（`engines.dbx` 下限须为 `>=0.6.59`）：
+- 宿主 `crates/dbx-plugin-runtime/src/plugins/manifest.rs` 的
+  `PluginMcpContribution` 带 `#[serde(deny_unknown_fields)]`；
+  `toolsets` / `tools` / `scope` 三个字段是 DBX v0.6.59（宿主提交
+  c2e196316，2026-10-28）才加入的，v0.6.58 及更早只有 `id` /
+  `description` / `ai_tools` / `external_tools`。
+- beta.1 的 `engines.dbx: ">=0.6.57"` 写低了：0.6.57 / 0.6.58 宿主能过
+  engines 检查，但 manifest 反序列化会因未知字段 `toolsets` 失败。
+- 正式版已修正为 `>=0.6.59`（与 ssh 插件现行声明一致）。相对 0.1.100
+  的下限 `>=0.5.77`，这是一次兼容性收窄：DBX < 0.6.59 的宿主不能再安装
+  0.1.101。
+
+**验证**：
+- `python3 scripts/validate_repo.py`：4 项 PASS（89 dispatch arms、18
+  工具 parity）；`node scripts/connection-forms/verify.mjs files`：PASS
+  （177 组合）。
+- 前端 typecheck 通过；vitest 98 files / 810 tests 全过。
+- `cargo test --locked --manifest-path backend/Cargo.toml`：CI（stock
+  rclone v1.75.1）657 通过 / 0 失败；本机 Homebrew rclone v1.76.1 时
+  657 通过 / 1 失败（既有环境差异，见下文「0.1.101 正式版准备」）。
+- PR CI `49226972212`、main 推送 CI `50458175607` 均通过。
+
+**已知事项**：
+- beta.1 无真机验证记录（含 设置 → MCP → 能力 页的插件卡片、授权流程、
+  外部 `dbx` MCP 客户端实际列出与调用）；正式版发布后补真机走查。
+- standalone `--mcp` stdio 模式行为不变：#116 未改运行时代码，
+  `tools/list` 仍全量 18 个；`files_sync` 仅宿主桥接可用，UI 类与
+  `schedule_*` 在 stdio 下仍返回 UNAVAILABLE。
+
+## #110 阿里云 OSS 大目录分页流式列举（2026-12-19）
+
+**需求**：issue「阿里云 OSS 加载速度慢」——OSS 大目录在工作台里首屏
+等待时间长。
+
+**方案**（提交 `129a3914`，5 文件 +115/−3，仅 `backend/`）：
+- `rclone/registry.rs`：OSS 连接在高级 JSON 未显式给出 `list_chunk` 时
+  默认注入 rclone `list_chunk=200`（ListObjects 每页 200 条，rclone 默认
+  1000），让首批条目更早返回；`custom_config.list_chunk` 为显式覆盖，
+  优先于默认值。仅 `oss` 生效，s3 / cos / obs / qiniu / r2 / wasabi 等
+  其余 s3 家族保持 rclone 默认。`RemoteBinding` 新增 `protocol` 字段
+  （存连接协议，供列表策略判断）。
+- `rclone/list_stream.rs`：`StreamOpts` 新增 `force_stream`，
+  `skip_fast_path(cached_escalate, force_stream)` 决定是否跳过 rc 全量
+  列表快路径——OSS 连接直接走 lsjson 流式输出，不再先等快路径（软超时
+  约 5s）；其余后端仍按「缓存判定为巨型目录才升级流式」。
+- `main.rs` / `mount/mod.rs` / `rclone/mod.rs`：listStream 调用点按
+  `binding.protocol == "oss"` 置 `force_stream`，并透传新字段。
+
+**落地方式**：PR #112 → 维护者 2026-12-19 07:22:44Z 以 rebase 方式合入
+main（`129a3914`）。过程记录：12-12 的交接记录曾记为「不按原样合并
+（rclone `list_chunk` 只是调小 MaxKeys、请求更多且更晚出结果）；仅
+`force_stream` 对超大目录首开有价值，待产品判断是否单做」；12-19 由
+维护者合入，以合入为准。
+
+**验证**：
+- 新增单测：`params_for_oss_defaults_to_200_entry_list_pages`（OSS 默认
+  200、其余 s3 家族不注入）、
+  `params_for_oss_respects_custom_config_list_chunk`（显式值优先）、
+  `binding_for_carries_protocol_for_list_stream_routing`、
+  `skip_fast_path_covers_forced_and_cached_escalation`。
+- PR 自述 `cargo test --locked` 647 passed / 0 failed；PR CI 12 项全绿后
+  合入；随 0.1.101-beta.1 发布。
+- 未入库真实 OSS 环境的前后对比数据（以实现为准）。
+
+**已知事项**：
+- rclone rc 没有 continuation token：这不是「只拉当前页」的真分页，只是
+  首批可见更早；排序 / 过滤 / 全选仍需完整集合，目录会继续流式拉取。
+  严格惰性续页需改 rclone fork 的 rc API，未立项。
+- `list_chunk` 调小后同一目录的 ListObjects 请求数增多（约 5 倍），全量
+  列举总耗时的变化未做基准测量（以实现为准）。
+
+## #117 S3 Other/Ceph 预设禁签 accept-encoding（2026-12-19）
+
+**现象**：v0.1.100 用户反馈 S3 连接报错——endpoint 经 nginx 反向代理、
+Bucket 留空（连接根列桶）时，列根 / ListBuckets 返回 403
+`SignatureDoesNotMatch`（RequestID 为 `tx…` 形态，指向 Ceph RGW）。
+
+**根因**：rclone 1.68 起改用 aws-sdk-go-v2，把 `accept-encoding` 头纳入
+AWS v4 签名；Ceph RGW 前面的 nginx / CloudFlare 反向代理会改写该头，RGW
+收到请求后验签失败（上游 rclone#8206）。上游自 v1.75.2 起的修复
+（`sign_accept_encoding=false`）只挂在 Ceph provider profile 上，而本插件
+在自定义 endpoint 的通用 S3 下发 `provider=Other`，预设里也没有 Ceph，
+拿不到该 quirk。
+
+**方案**（提交 `b3d813df`，PR #119，`registry.rs` + `manifest.json`，
++101/−3）：
+- `s3_provider` 预设新增 `Ceph`（label「Ceph (RGW)」，七语标签）。
+- provider 为 `Other` 或 `Ceph` 时显式下发 rclone
+  `sign_accept_encoding=false`（不签 accept-encoding，与其他第三方 S3
+  工具的做法一致）；其余 provider 保持 rclone 原生开关（AWS 路径与
+  oss 等专属厂商协议不下发该键）。该键属结构化字段，用户高级 JSON 不能
+  覆盖。
+- `Other` 同时覆盖 `auto` + 自定义 endpoint（自动判为 Other）、显式
+  `Other` 预设，以及骑 Other 签名的 `bos` / `tos` / `ks3` 三个厂商协议。
+
+**状态**：issue #117 已关闭；修复已随 0.1.101-beta.1 发布，issue 串内
+尚无报告者在其反代环境的修复后确认。
+
+**验证**：
+- 新增单测 `sign_accept_encoding_disabled_for_other_and_ceph`：auto +
+  自定义 endpoint → Other 且关闭；显式 Other 与 bos / tos / ks3 同样
+  关闭；Ceph 预设关闭；AWS 路径与 oss 不下发该键。
+- 提交记录：`cargo test` 646 passed（唯一失败 `second_copy_skips_identical`
+  为本机 rclone v1.76.1 与 CI vendored 二进制的既有环境差异，main
+  `60dc101e` 同样失败，见下文）；`verify.mjs` 177 组合 PASS；
+  `validate_repo.py` PASS；前端 typecheck / test（806 passed）/ build
+  PASS；PR #119 CI 11 项全绿后合入。
+- 本机无 Ceph RGW 反代环境，未做真实环境回归（以实现为准）。
+
+**已知事项**：
+- 待报告者在反代环境确认修复。
+- 非 Other / Ceph 的 provider（AWS、Minio 等）若同样部署在会改写
+  accept-encoding 的反代之后，不在本次修复范围（保持 rclone 原生开关）。
+
+## 0.1.101 正式版准备（2026-12-20）
+
+**范围**：相对 `files-v0.1.100`（`60dc101e`）共 7 个提交，全部先经
+`files-v0.1.101-beta.1`（main `61af9715`）预发：
+- #113 S3 兼容协议按桶绑定外链域名（`5a538d83`，PR #118）——见 #113
+  小节。
+- #110 阿里云 OSS 大目录分页流式列举（`129a3914`，PR #112）。
+- #116 MCP 外部工具声明（`918e4657`，PR 关闭、内容直推 main）。
+- #117 S3 Other/Ceph 预设禁签 accept-encoding（`b3d813df`，PR #119）。
+- #114 / #115 依赖升级：rust-deps（`serde` 1.0.229 → 1.0.230、
+  `serde_json` 1.0.154 → 1.0.157，`994ae31b`）；frontend-deps 17 项
+  （`@file-viewer/*` 14 个包 3.3.7 → 3.4.0、`@lucide/vue` 1.86.0 →
+  1.89.0、`vue` 3.5.46 → 3.5.47、`vite` 8.4.1 → 8.4.2，`1acf4b3d`）。
+- `61af9715` chore(release)：0.1.101-beta.1 发布准备（PR #120）。
+
+**相对 beta.1 的差异**：仅三类——版本号（`manifest.json` /
+`backend/Cargo.toml` / `Cargo.lock` 对齐 0.1.101）、`.dbx-store.json`
+正式版发布说明、`engines.dbx` 下限由 `>=0.6.57` 修正为 `>=0.6.59`；其余
+代码与 beta.1 一致（另含本轮文档同步，见下）。宿主要求因此为
+DBX ≥ 0.6.59（0.1.100 为 ≥ 0.5.77，见 #116「兼容性」）。正式版 tag
+`files-v0.1.101` 对应提交号待发布后补记。
+
+**验证**（beta.1 集成树 `61af9715`）：
+- `cargo test --locked --manifest-path backend/Cargo.toml`：CI（stock
+  rclone v1.75.1）657 通过 / 0 失败；本机 Homebrew rclone v1.76.1 时
+  657 通过 / 1 失败——
+  `rclone::sync::tests::second_copy_skips_identical_and_ignore_times_resends`
+  （`backend/src/rclone/sync.rs` 约 1846 行，首个 copy 期望 `skipped: 0`，
+  实得 `skipped: 1`）。该失败自 0.1.100 换引擎起就存在，不是 0.1.101
+  新增；随包分发的 v1.76.0-dbx.1 上这条用例尚无人验证。
+- 前端 typecheck 通过；vitest 98 files / 810 tests 全过；
+  `connection-forms` 177 组合通过。
+- `python3 scripts/validate_repo.py`：4 项 PASS（89 dispatch arms、18
+  工具 parity）。
+- Release run `50461045015` success（8 个作业）；main 推送 CI
+  `50461009353` success（10 个作业：Rust sidecar checks、Frontend checks、
+  Validate repository contracts、Containerized protocol smoke、5 平台
+  Package candidate、Cross-target candidate checks）。
+- Release 资产五平台 `.dbxp` + `release-candidates.json` 齐全，
+  sha256 / size 与清单逐项一致。
+- 文档收尾时在转正工作树（版本 0.1.101、`engines.dbx >=0.6.59`）复跑
+  `validate_repo.py`（4 项 PASS）与 `verify.mjs files`（177 组合 PASS）。
+
+**文档同步（2026-12-20）**：本文件补 #116 / #110 / #117 与本节；
+`docs/MCP.zh-CN.md`、`docs/MCP_USAGE.zh-CN.md`、`docs/MCP_USAGE.en.md`
+新增「宿主内 MCP 贡献点」一节（4 工具组 × 18 工具对照表、默认授权、
+宿主要求、与 stdio 的差异）；`README.md` / `README.en.md` 补三条功能
+要点与 MCP 声明一句。
+
+**已知事项与后续**：
+- rclone ≥ 1.76 本机单测失败（见上）：CI 单测作业目前用 stock rclone
+  v1.75.1，应改用随包引擎 v1.76.0-dbx.1，使 CI 与实际分发二进制一致，
+  并在随包引擎上确认该用例结果（后续事项）。
+- #117 待报告者在反代环境确认。
+- MCP 外部工具（#116）待真机走查：设置 → MCP → 能力 页的插件卡片、
+  授权上限、外部 `dbx` MCP 客户端实际列出与调用；beta.1 无真机验证
+  记录。
+- 文档存量口径（非本版引入，本次只增补未改写）：README、
+  `MCP_USAGE.*`、`COMPARISON.*` 仍写「13 个 MCP 工具」，
+  `MCP.zh-CN.md` 个别历史段落写 12 / 13；实际为 18 个（含 5 个
+  `schedule_*`，`smoke_mcp.py` 与 manifest parity 均按 18 断言）。

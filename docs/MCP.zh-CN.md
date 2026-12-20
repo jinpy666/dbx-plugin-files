@@ -20,6 +20,102 @@ sidecar `backend/src/mcp.rs`，经 DBX MCP 桥（`dbx_list_plugin_tools` /
    样本），显式要 `rows` 才出行且 clamp ≤20 行；单响应上限 16 KiB，
    每 cell 截 120 字符（**path 定位字段不截断**）。
 
+## 方式一：宿主内 MCP 贡献点 / 外部 `dbx` MCP 服务暴露（0.1.101 起）
+
+从 0.1.101 起 `manifest.json` 声明 `mcp` 贡献点 `io.dbx.files.mcp`
+（`external_tools: true`；`ai_tools` 未写，宿主缺省 true）。声明不改变
+工具本身的行为（协议方法仍是 `mcp/tools` / `mcp/call` /
+`mcp/settings/get|set`），只决定宿主把插件工具放到哪些 MCP 面上：
+
+- **内置 AI 面**：行为不变，用户在插件中心开启后可用。
+- **外部 `dbx` MCP 服务**（供外部 MCP 客户端连接）：声明前宿主不把本
+  插件识别为「提供 MCP 工具的插件」，设置页没有插件卡片，工具不对外
+  暴露；声明后按工具组在设置里分组授权。
+
+### 工具组与访问级别（manifest `toolsets` / `tools`）
+
+`access` 是作者声明的**该工具最高访问级别**：`read` 只读、`write`
+可写、`full` 可删除等破坏性操作。下表与 `manifest.json` 的 `tools`
+逐项一致，工具名与 `backend/src/mcp/definitions.rs` 的注册清单一一
+对应（`scripts/validate_repo.py` 的 `check_mcp_manifest_parity` 守住
+两侧不漂移）。
+
+| 工具 | toolset | access |
+| --- | --- | --- |
+| `files_scan_digest` | `browse` | `read` |
+| `files_cursor_next` | `browse` | `read` |
+| `files_ui_quick_paths` | `browse` | `read` |
+| `files_ui_focus` | `ui` | `read` |
+| `files_ui_search` | `ui` | `read` |
+| `files_ui_select` | `ui` | `read` |
+| `files_ui_state` | `ui` | `read` |
+| `files_write` | `mutate` | `write` |
+| `files_mkdir` | `mutate` | `write` |
+| `files_rename` | `mutate` | `full` |
+| `files_delete` | `mutate` | `full` |
+| `files_purge` | `mutate` | `full` |
+| `files_sync` | `mutate` | `full` |
+| `schedule_list` | `schedule` | `read` |
+| `schedule_history` | `schedule` | `read` |
+| `schedule_create` | `schedule` | `write` |
+| `schedule_run_now` | `schedule` | `full` |
+| `schedule_delete` | `schedule` | `full` |
+
+4 个工具组：`browse`（Browse & Scan）、`ui`（Workbench UI）、`mutate`
+（Write, Delete & Sync）、`schedule`（Scheduled Tasks）；access 合计
+read 9 / write 3 / full 6。`scope` 未声明（本插件不按连接下子范围
+授权）。
+
+### 默认授权与配置入口
+
+宿主（`crates/dbx-core/src/ai/plugin_mcp.rs`）按三层判定一个工具是否
+对外暴露：
+
+1. **作者契约**：`external_tools: true`，且工具在 `tools` 里声明了
+   `access`；未声明的工具不对外暴露（MCP annotations 只是客户端提示，
+   不算契约）。
+2. **用户授权**：没有已保存授权时，声明了 `external_tools` 的插件只被
+   授予**只读**——9 个 `read` 工具可用，`write` / `full` 的 9 个工具
+   高于授权上限、不出现在 MCP 客户端，需用户提高授权上限并逐个确认。
+3. **工具级别**：高于上限的工具隐藏；插件升级后新增或声明级别升高的
+   非只读工具，需再次确认后才可用。
+
+插件中心开关与全局 MCP 策略（工具白名单、执行模式、连接可见范围）仍
+叠加生效。已授权工具以「直接列出」（逐个列出）还是「按需发现」（经宿主
+的插件统一入口 `dbx_plugin_list` / `dbx_plugin_tools` /
+`dbx_plugin_call`）对外提供，由宿主「插件工具对外提供方式」设置决定
+（以宿主实现为准）。
+
+**配置入口**：设置 → MCP → 能力 页的插件卡片（Files Studio）：整体
+开关、授权上限（read / write / full）、逐工具启停。首次开启走一次授权
+确认，弹窗里的默认上限取「插件声明的最高级别」与 `write` 的较低者（对
+本插件即 `write`）——照默认确认后 read + write 共 12 个工具可用，6 个
+`full` 工具仍在上限之上，需把上限提到 `full`。界面路径、文案与默认值
+随宿主版本可能不同，以实际宿主为准。
+
+### 宿主版本要求
+
+需 **DBX ≥ 0.6.59**。宿主的 `PluginMcpContribution`
+（`crates/dbx-plugin-runtime/src/plugins/manifest.rs`）带
+`deny_unknown_fields`，`toolsets` / `tools` / `scope` 三个字段自 v0.6.59
+（宿主提交 c2e196316，2026-10-28）才加入；v0.6.58 及更早只有 `id` /
+`description` / `ai_tools` / `external_tools`，读到本插件的 manifest 会因
+未知字段 `toolsets` 反序列化失败。因此 `engines.dbx` 下限为
+`>=0.6.59`（0.1.100 为 `>=0.5.77`；0.1.101-beta.1 曾误写 `>=0.6.57`，
+正式版已修正）——DBX < 0.6.59 的宿主不能安装 0.1.101。
+
+### 与独立 stdio 模式（方式二）的差异
+
+| | 宿主内（内置 AI / 外部 `dbx` MCP 服务） | 独立 `--mcp` stdio |
+| --- | --- | --- |
+| 对外清单 | 外部服务只暴露用户已授权的工具；只读连接下 `mcp/tools` 不列 5 个写工具 | `tools/list` 恒为全量 18 个 |
+| `files_sync` | 可用（异步 job 走 DBX 事件通道） | 显式拒绝，仅宿主桥接可用 |
+| `files_ui_*`（4 个） | 可用（需工作台在线，否则 pending + hint） | `UNAVAILABLE` |
+| `schedule_*`（5 个） | 可用（调度器在常驻插件进程） | `UNAVAILABLE` |
+| 凭据 | 宿主解析，不进工具参数 | 内联 `connection` 或走 DBX 应用桥 |
+
+贡献点声明不改运行时代码，独立 stdio 模式行为不变。
+
 ## 方式二：独立 stdio 模式（`--mcp`，无 DBX 宿主时）
 
 sidecar 二进制可直接作为 MCP 服务器运行（ssh 插件同款，真机验证过这是

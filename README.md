@@ -66,6 +66,13 @@ zip 归档和 MCP 自动化共用一套体验——换存储，不换操作习�
 - 大文件传输支持进度、取消、异步任务和二进制通道；传输历史可按连接查看与清理。
 - zip 归档：压缩、解压和在线浏览（archiveList 分页）；支持目录同步（syncDir）、
   对象存储的公开链接（presigned URL）和根路径限制。
+- S3 兼容协议支持按桶绑定自定义外链域名（工作台右键「外链域名…」）：公开
+  空间「复制公开链接」输出 `https://<域名>/<桶内 key>`，未绑定的桶保持
+  预签名链接。
+- 阿里云 OSS 大目录按 200 条分页流式列举，首批条目更早可见（高级 JSON 的
+  `list_chunk` 可覆盖）。
+- S3 厂商预设新增 Ceph (RGW)；Other / Ceph 预设不再签名 accept-encoding，
+  修复经 nginx / CloudFlare 反向代理访问 Ceph RGW 时的 403 验签失败。
 - 安全边界内建在连接里：只读模式、删除保护、Known Hosts 策略和连接级超时；
   凭据由 DBX 宿主 secret binding 管理，不写入插件配置或日志。
 - 界面支持简体中文、繁体中文、英语、西班牙语、意大利语、日语和葡萄牙语，
@@ -96,6 +103,12 @@ backend/target/release/dbx-plugin-files --mcp
 完整配置、工具调用示例和安全边界见 [MCP 使用指南](docs/MCP_USAGE.zh-CN.md)与
 [Files MCP 参考](docs/MCP.zh-CN.md)。
 
+0.1.101 起 manifest 内置 MCP 贡献点（`io.dbx.files.mcp`）：上述 13 个工具加
+5 个 `schedule_*` 定时任务工具共 18 个，按 browse / mutate / schedule / ui
+四组声明访问级别；除内置 AI 外，经用户授权还可暴露给外部 `dbx` MCP 服务
+（默认只读，写入 / 全权工具需逐个授权；需 DBX ≥ 0.6.59），对照表见
+[Files MCP 参考](docs/MCP.zh-CN.md)「方式一：宿主内 MCP 贡献点」。
+
 ## 安全设计
 
 建议为生产连接启用根路径锁定和只读模式，并谨慎配置删除权限。S3、OSS、COS、WebDAV、FTP、
@@ -106,7 +119,8 @@ SFTP 和 SMB 的凭据由宿主 secret binding 管理；插件不会把密钥、
 
 从 [GitHub Releases](https://github.com/jinpy666/dbx-plugin-files/releases) 下载匹配平台的
 `.dbxp` 包，在 DBX 插件中心选择本地安装。开发者也可以按照
-[迁移与发布说明](docs/REPOSITORY_SPLIT.zh-CN.md) 构建候选包。
+[迁移与发布说明](docs/REPOSITORY_SPLIT.zh-CN.md) 构建候选包。0.1.101 起需要
+DBX ≥ 0.6.59（manifest 的 MCP 工具分组与访问级别声明自该版本起才被宿主识别）。
 
 ## 开发与验证
 

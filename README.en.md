@@ -74,6 +74,14 @@ fields plus JSON options (unknown options are rejected alongside the list of val
   binary channel; transfer history is per-connection and clearable.
 - zip archives: compress, extract, and inline listing (paged archiveList); directory
   synchronization (syncDir), object-storage presigned links, and root-path restrictions.
+- S3-compatible backends support a custom public domain bound per bucket (workbench
+  context menu "Public link domain…"): for public buckets "Copy public link"
+  emits `https://<domain>/<key>`; unbound buckets keep presigned URLs.
+- Alibaba Cloud OSS lists large directories in streamed 200-object pages so the
+  first entries show up sooner (`list_chunk` in the advanced JSON overrides it).
+- The S3 provider presets add Ceph (RGW); the Other / Ceph presets no longer
+  sign `accept-encoding`, fixing 403 signature failures in front of Ceph RGW
+  behind an nginx / CloudFlare reverse proxy.
 - Safety boundaries live in the connection: read-only mode, delete protection,
   Known Hosts policies, and per-connection timeouts; credentials are managed by DBX
   host secret bindings, never written to plugin configuration or logs.
@@ -109,6 +117,14 @@ cross-connection directory sync goes through `files_sync` (dryRun first, then sy
 See the [MCP usage guide](docs/MCP_USAGE.en.md) and the
 [Files MCP reference](docs/MCP.zh-CN.md).
 
+Since 0.1.101 the manifest declares an MCP contribution (`io.dbx.files.mcp`):
+the 13 tools above plus 5 `schedule_*` scheduler tools (18 in total), grouped
+into the browse / mutate / schedule / ui toolsets with declared access levels.
+Besides the built-in AI, they can be exposed to the external `dbx` MCP server
+once the user authorizes it (read-only by default; write / full tools need
+per-tool approval; requires DBX ≥ 0.6.59). See the
+[Files MCP reference](docs/MCP.zh-CN.md) for the full mapping.
+
 ## Security
 
 For production connections, use root-path locking and read-only mode where possible,
@@ -121,7 +137,9 @@ private keys, or connection exports to logs or local configuration.
 Download the `.dbxp` package for your platform from
 [GitHub Releases](https://github.com/jinpy666/dbx-plugin-files/releases) and install it
 locally from the DBX plugin center. Developers can build candidate packages following
-the [repository split notes](docs/REPOSITORY_SPLIT.en.md).
+the [repository split notes](docs/REPOSITORY_SPLIT.en.md). Since 0.1.101, Files Studio requires
+DBX 0.6.59 or newer (the manifest's MCP toolset and access-level declarations are only
+recognized by hosts from that version on).
 
 ## Development
 
