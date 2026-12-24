@@ -3333,3 +3333,10 @@ fork CI。
 - 上游 rclone 无此修复，未来 merge upstream/master 时
   `backend/ftp/ftp.go` 的 `findItem` 可能冲突（fork 本地改动小，易回放）。
 - #121 关闭动作待修复随包发布后由维护者执行（本任务不操作 GitHub）。
+
+## #97 FTP 段（SITE CHMOD 通道）排期决策（2026-12-24）
+
+用户决策：#97 剩余的 FTP 段（FTP 上传后 chmod 继承与目录 chmod）**排后续版本**，
+本轮不实施。原因：rclone 使用的 FTP 客户端库无发送 SITE 命令的 API，需在 fork
+的客户端库层补 SITE 通道（此前 2026-12 复核结论，见上方 #97 相关记录），工程量
+大且与本轮 #121 的 ftp findItem 改造叠加回归风险。SFTP 段已随 0.1.97-beta.1 交付。
