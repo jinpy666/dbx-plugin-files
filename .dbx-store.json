@@ -18,7 +18,7 @@
   "source": "https://github.com/jinpy666/dbx-plugin-files",
   "homepage": "https://github.com/jinpy666/dbx-plugin-files",
   "license": "MIT",
-  "releaseNotes": "正式版（0.1.101）。相对 v0.1.100：S3 兼容协议（s3/oss/cos/obs/qiniu/r2 等 16 种）支持按桶绑定自定义外链域名，工作台右键「外链域名…」配置，复制公开链接自动改用绑定域名（公开空间首版，#113）；阿里云 OSS 大目录按 200 条分页流式列举，首批可见更快（#110）；修复 Ceph RGW 等经反代部署的 S3 连接 SignatureDoesNotMatch——provider=Other/Ceph 禁签 accept-encoding，S3 厂商预设新增 Ceph（#117）；manifest 声明 DBX MCP 外部工具（浏览/写入/定时任务/UI 四组 18 个工具；外部 dbx MCP 服务默认只暴露只读工具，写入/全权工具需逐个授权，#116）；rust 与 frontend 依赖批量升级（#114、#115）。兼容性：宿主要求提升至 DBX >=0.6.59（MCP 工具分组与访问级别声明自该版本起支持，更早宿主无法读取 manifest）。（#110、#113、#114、#115、#116、#117）",
+  "releaseNotes": "预发布版（0.1.102-beta.1）。相对 v0.1.101：修复 FTP 连接指定子目录时仍全量 LIST 父目录、大根目录导致 connect 超时（#121）——内置 rclone fork 升至 v1.76.0-dbx.2，FTP 后端 findItem 在无 MLSD 的服务器上改为「探测条目自身」（PWD+CWD 成功即目录、失败回退 LIST 条目自身）替代「全量列出父目录再按名查找」，NewFs root-is-file 检查、单文件 stat、mkdir、连接探测等全部触发点一次修复；文件根/缺失目录等语义与旧版一致。文件根语义、其余协议与功能不变。",
   "localizations": {
     "zh-CN": {
       "name": "Files Studio",
