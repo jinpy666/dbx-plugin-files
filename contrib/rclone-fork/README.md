@@ -28,6 +28,8 @@
 | 体积优化 | `cross-compile.go` 自带 `-trimpath` + `-ldflags "-s -X ...fs.Version=<ver>"`；可选：在该文件 ldflags 处补 `-w` | 二进制更小 |
 | mount 支持 | macOS 构建加 `-tags cmount` + macfuse；Linux/Windows 默认即可 | macOS mount（Windows mount 运行时装 WinFsp，无需编译期改动） |
 | `bin/make_rc_docs.sh` | CI 环境置为 no-op（已打补丁）；`make doc` 其余部分带 `GOTAGS=cmount` | rcdocs 需要真实 FUSE 挂载，CI runner 上不可能（macfuse kext 未加载/linux 无 /dev/fuse）；跳过后使用 v1.75.1 提交版 rc.md，与代码基线一致 |
+| sftp `chmod`/`stat` | `backend/sftp`：`backend/command chmod|stat` 后端命令 + POSIX 元数据 | 插件 SFTP 权限继承与元数据编辑（files #97） |
+| ftp 单条目解析去父目录 LIST | `backend/ftp/ftp.go` `findItem` 无 MLSD 分支改为「CWD 探测目录 + LIST 条目自身」，不再 `LIST <父目录>` 全量扫描（上游无此修复；协议级行为由 `backend/ftp/ftp_internal_test.go` 的脚本化假服务器单测钉住） | 无 MLST 服务器（vsftpd 等）上 `NewFs` root-is-file 检查、单文件 stat、mkdir 等不再被大根目录全量 listing 拖垮/超时（files #121） |
 
 不做深度裁剪（不删 `backend/all/all.go` 的 backend 列表）：同步上游冲突面最小。
 
@@ -72,7 +74,8 @@ fork 首个 Release 发布后，更新 dbx-plugin-files 的 `scripts/fetch-rclon
      对 v1.75-stable 产生 70+ 条 cherry-pick 假冲突。正确做法是
      `git checkout -b dbx-<ver> upstream-tag`，重放 fork 本地改动
      （`dbx-plugin-build.yml`、`bin/make_rc_docs.sh` no-op、sftp
-     `chmod`/`stat` 补丁）后重建分支（2026-12-04 实践）。
+     `chmod`/`stat` 补丁、ftp `findItem` 单条目解析补丁）后重建分支
+     （2026-12-04 实践）。
 3. 同步后必跑 `go test` 与 `make quicktest`（有条件再跑 racequicktest），
    通过后打新 tag `v<上游版本>-dbx.<序号+1>` 触发构建（tag 必须以 `v` 开头，
    否则 release job 的 `startsWith(refs/tags/v)` 不成立）。若 tag push

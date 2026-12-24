@@ -3251,3 +3251,85 @@ DBX ≥ 0.6.59（0.1.100 为 ≥ 0.5.77，见 #116「兼容性」）。正式版
   `MCP_USAGE.*`、`COMPARISON.*` 仍写「13 个 MCP 工具」，
   `MCP.zh-CN.md` 个别历史段落写 12 / 13；实际为 18 个（含 5 个
   `schedule_*`，`smoke_mcp.py` 与 manifest parity 均按 18 断言）。
+
+## #121 FTP 指定子目录连接仍全量 LIST 父目录导致超时（2026-12-24）
+
+**现象**：FTP 连接（vsftpd 3.0.2，FEAT 无 MLST/MLSD）即使根路径填
+`/hz`，`connection/connect` 仍 10s 超时；根目录条目多且每条约 14ms。
+
+**根因**（fork 侧 `backend/ftp/ftp.go`，上游 rclone 同样存在，无上游修
+复可借鉴）：`findItem` 在无 MLST 的服务器上解析单个条目一律
+`c.List(父目录)` 全量列出再按名扫描。`findItem` 是热点路径——`NewFs`
+的 root-is-file 检查（`NewObject(path.Base(root))`）、每次单文件 stat、
+`dirExists` / `getInfo`（`mkdir` 每次建目录也查）都经它——插件侧
+`connection/test` 的 `operations_stat`、`connection/connect` 的
+`ftp_mlsd_compat_probe`（`operations/list`，registry.rs）因此各自触发
+一次父目录全量扫描，大根目录下即超时。
+
+**方案**（fork `dbx-issue121-ftp-finditem` 分支，提交
+`b0441f0a2`，+270/−11；**插件代码零改动**）：不用 issue 建议①的
+「加 option 跳过 root-is-file 检查」——option 只覆盖 `NewFs` 一个触发
+点，stat / mkdir / dirExists 等后续路径照样全量 LIST 父目录，修不完。
+直接改 `findItem` 无 MLSD 分支为「探测条目自身」：
+- `PWD` 存下连接工作目录后 `CWD <条目>`：成功即目录（一次命令、零
+  listing），返回合成 folder 条目前把连接工作目录 `CWD` 还原（rclone
+  路径可能相对根，不能把变过 cwd 的连接还回池子；还原失败则 `Quit`
+  丢弃该连接）。
+- `CWD` 被拒则 `LIST <条目自身>`：合规服务器对文件路径返回文件自己的
+  条目——`NewFs` 的文件根检测（`ErrorIsFile`）语义原样保留；多行只可
+  能是「CWD 被拒但 LIST 了目录内容」（防御），零行视为不存在（与旧
+  行为的「父目录扫描无命中」同形）。
+- MLST 可用服务器的 `GetEntry` 单条查询路径不动。
+- 插件侧审查结论：`test_connection` / `connect` / probe / 浏览 / 单文
+  件 stat 全部经 `findItem` 解析，fork 修复一处全部生效，无需新增
+  option、无需动 `params_for` / `ftp_parameters` / 表单 / 七语文案；
+  probe 对目标目录自身的 listing（`operations/list` limit=2）是 #88
+  MLSD 解析自愈所需，属目标目录而非父目录，保持不变。
+
+**fork→发行包链路**（`contrib/rclone-fork/README.md`）：fork 源码在
+`jinpy666/rclone` 的 `dbx` 系分支（插件仓内 `contrib/rclone-fork/` 只
+放 README + CI workflow）；本修复基于 `dbx-v1.76.0`（= 发行 tag
+`v1.76.0-dbx.1`）。入库路径：fork 分支推 GitHub → 跑 `go test` /
+`make quicktest` → 打 `v1.76.0-dbx.2` tag 触发 `dbx-plugin-build.yml`
+（5 平台构建 + Release + SHA256SUMS）→ 更新 `scripts/fetch-rclone.sh`
+的 `RCLONE_VERSION` / `pinned_sha256` 五项 → `scripts/build.sh` 经
+`fetch-rclone.sh` 把新二进制打进 `.dbxp`（CI Release workflow 调
+fetch）。本地只验证到 darwin-arm64 构建 + 行为验证；其余 4 平台走
+fork CI。
+
+**验证**（本机 darwin-arm64，MLSD-less pyftpdlib 2.2.0 容器——`proto_cmds`
+去掉 MLST/MLSD 复刻 vsftpd 3.0.2 形态，FTP 根 2002 条目）：
+- fork 单测 `go test ./backend/ftp/`：新增
+  `TestEntryFromProbeList` / `TestFindItemDirectoryUsesCwdNotParentList`
+  （协议级断言目录解析只发 `PWD`/`CWD /hz`/`CWD /`、无任何 LIST）/
+  `TestFindItemFileViaSelfList` / `TestFindItemMissingItem` 全过；4 个
+  `TestIntegration*` 因环境无 docker 服务器自动起服失败，基线同样
+  失败（既有）。
+- 协议级对比（`:ftp,...:/hz`，`--dump auth`）：生产 v1.76.0-dbx.1
+  二进制 2 个数据连接（父目录 LIST + 目标 LIST）；修复构建 1 个（仅
+  目标 LIST）——父目录扫描消除。
+- 语义回归对比（新旧二进制输出一致）：文件根 `ls .../rootfile.txt`
+  两边都列文件（`ErrorIsFile` 语义保留）；缺失目录两边同报
+  `directory not found`；子目录内单文件 stat 两边一致。
+- 插件端到端：`smoke_test.py`（sidecar release + 修复 rclone +
+  `DBX_FILES_FTP_*` 指向 MLSD-less 容器）114 PASS / 0 FAIL，FTP 段
+  28 用例全过（connection-test / connect / 读写传输 / 审计 / 只读与
+  root 限制）。
+- `cargo test`：657 通过 / 1 失败——
+  `rclone::sync::tests::second_copy_skips_identical_and_ignore_times_
+  resends`，即 0.1.101 小节已记录的既有环境性失败（本分支插件代码与
+  main 零差异；且用未改动的 v1.76.0-dbx.1 同样失败，补证该用例在随
+  包引擎上也是这条结果）。
+- `scripts/test.sh` 全套（CI 形态环境：PATH 无 rclone，`bin/rclone`
+  指向修复构建，FTP 段对 MLSD-less 容器）：全绿。
+
+**已知事项与后续**：
+- fork 分支尚未推送（本任务不动 GitHub）；推分支 → `go test` /
+  `make quicktest` → 打 `v1.76.0-dbx.2` → 更新 `fetch-rclone.sh`
+  三处（版本 / 5 项 SHA256 / 仓库已是 fork 默认无需动）→ 发版后真机
+  复验 vsftpd 大根目录连接。
+- 其余 4 平台（linux amd64/arm64、windows、darwin amd64）由 fork CI
+  构建后才能验证，本地只验证了 darwin-arm64。
+- 上游 rclone 无此修复，未来 merge upstream/master 时
+  `backend/ftp/ftp.go` 的 `findItem` 可能冲突（fork 本地改动小，易回放）。
+- #121 关闭动作待修复随包发布后由维护者执行（本任务不操作 GitHub）。
