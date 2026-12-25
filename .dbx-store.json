@@ -18,7 +18,7 @@
   "source": "https://github.com/jinpy666/dbx-plugin-files",
   "homepage": "https://github.com/jinpy666/dbx-plugin-files",
   "license": "MIT",
-  "releaseNotes": "预发布版（0.1.102-beta.1）。相对 v0.1.101：修复 FTP 连接指定子目录时仍全量 LIST 父目录、大根目录导致 connect 超时（#121）——内置 rclone fork 升至 v1.76.0-dbx.2，FTP 后端 findItem 在无 MLSD 的服务器上改为「探测条目自身」（PWD+CWD 成功即目录、失败回退 LIST 条目自身）替代「全量列出父目录再按名查找」，NewFs root-is-file 检查、单文件 stat、mkdir、连接探测等全部触发点一次修复；文件根/缺失目录等语义与旧版一致。文件根语义、其余协议与功能不变。",
+  "releaseNotes": "正式版（0.1.102）。相对 v0.1.101：修复 FTP 连接指定子目录时仍全量 LIST 父目录、大根目录导致 connect 超时（#121）——内置 rclone fork 升至 v1.76.0-dbx.2，FTP 后端 findItem 在无 MLSD 的服务器上改为「探测条目自身」（PWD+CWD 成功即目录、失败回退 LIST 条目自身）替代「全量列出父目录再按名查找」，NewFs root-is-file 检查、单文件 stat、mkdir、连接探测等全部触发点一次修复；文件根/缺失目录等语义与旧版一致，其余协议与功能不变。（#121）",
   "localizations": {
     "zh-CN": {
       "name": "Files Studio",
