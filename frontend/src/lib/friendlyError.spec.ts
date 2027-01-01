@@ -32,7 +32,8 @@ describe("friendlyError", () => {
   });
 
   it("maps FTP chmod gaps to actionable guidance (issue #97 FTP)", () => {
-    // 引擎过旧：rc 原文（bundled engine v1.76.0-dbx.2 无 ftp backend command）。
+    // 引擎过旧：rc 原文（旧版引擎 v1.76.0-dbx.2 无 ftp backend command；
+    // 现内置 v1.76.0-dbx.3 已带该命令，此用例模拟引擎落后于插件的场景）。
     expect(friendlyError(
       "Failed to chmod 'docs': ftp:conn:21: doesn't support backend commands",
       t,

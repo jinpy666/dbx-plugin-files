@@ -18,7 +18,7 @@
   "source": "https://github.com/jinpy666/dbx-plugin-files",
   "homepage": "https://github.com/jinpy666/dbx-plugin-files",
   "license": "MIT",
-  "releaseNotes": "预发布版（0.1.103-beta.1）。相对 v0.1.102：issue #97 的 FTP 段（FTP 权限修改通道）就绪——右键「权限…」扩展到可写的 FTP 连接，files/chmod 走 SITE CHMOD；上传/新建目录自动继承目标目录权限位（文件 父目录&0o666、目录 父目录&0o777，与 SFTP 同规则；失败只提示不阻断）。本 beta 随包引擎仍为 v1.76.0-dbx.2（尚不含 FTP 通道），点击「权限…」会得到明确提示；待内置引擎升级到携带 FTP 补丁的 v1.76.0-dbx.3（fork 分支已备好，待推 tag 发行）后自动生效：服务器不支持时提示「服务器不支持 SITE CHMOD」，支持的服务器（vsftpd/proftpd/pure-ftpd/pyftpdlib 等）即可改权限并自动继承。files/info 对 FTP 文件回显 POSIX mode（服务器提供时）。其余协议与功能不变（#97）。",
+  "releaseNotes": "预发布版（0.1.103-beta.1）。相对 v0.1.102：issue #97 的 FTP 段（FTP 权限修改通道）就绪——右键「权限…」扩展到可写的 FTP 连接，files/chmod 走 SITE CHMOD；上传/新建目录自动继承目标目录权限位（文件 父目录&0o666、目录 父目录&0o777，与 SFTP 同规则；失败只提示不阻断）。内置引擎升级到携带 FTP 补丁的 v1.76.0-dbx.3：服务器不支持时提示「服务器不支持 SITE CHMOD」，支持的服务器（vsftpd/proftpd/pure-ftpd/pyftpdlib 等）即可改权限并自动继承。files/info 对 FTP 文件回显 POSIX mode（服务器提供时）。其余协议与功能不变（#97）。",
   "localizations": {
     "zh-CN": {
       "name": "Files Studio",

@@ -53,6 +53,10 @@
 
 ## 4. 切换 dbx-plugin-files 到 fork 产物
 
+> 状态（2027-01-01）：切换已完成——内置引擎现为 `v1.76.0-dbx.3`
+> （含 #97 FTP SITE CHMOD 补丁），`RCLONE_REPO` 默认即 fork 仓库，
+> 见 `scripts/fetch-rclone.sh`。以下保留为流程说明（版本号为撰写时示例）。
+
 fork 首个 Release 发布后，更新 dbx-plugin-files 的 `scripts/fetch-rclone.sh`：
 
 1. `RCLONE_VERSION="v1.75.2-dbx.2"` → `"v1.76.0-dbx.1"`；

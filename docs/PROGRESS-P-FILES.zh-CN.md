@@ -3453,6 +3453,26 @@ fork CI。
   `go test` / `make quicktest` → 打 `v1.76.0-dbx.3` tag 触发
   `dbx-plugin-build.yml`（5 平台构建 + Release + SHA256SUMS）→ 更新
   `scripts/fetch-rclone.sh` 的 `RCLONE_VERSION` / 5 项 `pinned_sha256`
-  （顺手把 `docker_env.sh` 的工具镜像钉扎对齐）→ 随包引擎更新后 FTP
+  （`docker_env.sh` 工具镜像保持官方 1.75.1：仅作 MinIO/S3 客户端工具，
+  注释已改为「与引擎脱钩」；同 minor 口径以 `container_smoke.sh` 钉扎的
+  官方 1.76.0 为准）→ 随包引擎更新后 FTP
   chmod/继承自然生效（能力位与错误映射本版已就位）。
 - #97 关闭动作待引擎随包发布后由维护者执行（本任务不操作 GitHub）。
+
+**2027-01-01 点亮（beta.1 发版前）**：fork 分支已推送、tag
+`v1.76.0-dbx.3`（`374ebc5aa`）经 `dbx-plugin-build.yml` 构建并发布
+（linux / darwin / windows 作业全绿，五平台 zip + SHA256SUMS 齐全）；
+`fetch-rclone.sh` 的 `RCLONE_VERSION` 与 5 项 `pinned_sha256` 已对齐
+dbx.3，`.dbx-store.json` 预发布说明同步改为「随包引擎 v1.76.0-dbx.3，
+FTP 权限通道即生效」。本 beta 不再是休眠态。
+
+点亮复验（2027-01-01，本机 darwin/arm64）：五平台 zip 重算 SHA256 与
+`SHA256SUMS` 及 `fetch-rclone.sh` 钉扎逐一相符；`fetch-rclone.sh darwin
+arm64` 全链（下载→校验→解包→`--version` 报 dbx.3）通过。以发布引擎
+`bin/darwin-arm64/rclone`（`da4f815e…`）复跑：framed smoke
+PASS 116 / SKIP 5 / FAIL 0（四个 `ftp/ftp-chmod-*` 用例全 PASS：
+capability、manual-file、inherit-upload、inherit-mkdir）；MCP smoke
+total=31 PASS=25 FAIL=0 SKIP=6（SKIP 均为容器门控远端段）；
+`dbx-plugin package .` 产出 `io.dbx.files-0.1.103-beta.1-darwin-arm64.dbxp`，
+解包核验内嵌 `rclone v1.76.0-dbx.3`（SHA256 与发布 zip 内二进制一致）。
+前端 typecheck + 811 用例全绿。

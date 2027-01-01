@@ -16,7 +16,7 @@
 # The release zips contain a single top-level dir with the binary inside.
 set -euo pipefail
 
-RCLONE_VERSION="v1.76.0-dbx.2"
+RCLONE_VERSION="v1.76.0-dbx.3"
 # Fork releases carry the cmount-tagged build with the DBX plugin fixes; the
 # pinned SHA256 list below must be updated in the same change as the version
 # (contrib/rclone-fork/README.md). Override to rclone/rclone for the official
@@ -24,14 +24,14 @@ RCLONE_VERSION="v1.76.0-dbx.2"
 RCLONE_REPO="${RCLONE_REPO:-jinpy666/rclone}"
 
 # Pinned SHA256 of the release zips, from the fork's checksum list:
-# https://github.com/jinpy666/rclone/releases/download/v1.76.0-dbx.2/SHA256SUMS
+# https://github.com/jinpy666/rclone/releases/download/v1.76.0-dbx.3/SHA256SUMS
 pinned_sha256() {
   case "$1" in
-    rclone-v1.76.0-dbx.2-osx-arm64.zip)      echo "81344d06814d0e96a87ab8b74ce56ebc9477096c0eb2f3b84b3c119dd398999c" ;;
-    rclone-v1.76.0-dbx.2-osx-amd64.zip)      echo "54d66419940bec784797c34dd97fe86392b1539c6406a42089bc106796420fa4" ;;
-    rclone-v1.76.0-dbx.2-linux-amd64.zip)    echo "e00fe306e96818edbc1c67757cb2f96f0610d6313170a52f0992f603ef1aef66" ;;
-    rclone-v1.76.0-dbx.2-linux-arm64.zip)    echo "8b989e8982a06ebfd2f49951d08252636ab6fbbdb6a856b1c6513cbd568a003b" ;;
-    rclone-v1.76.0-dbx.2-windows-amd64.zip)  echo "f50addba17f2bd096e694a0581eb789d49c8846d16377dccb6e1f55d0424fc99" ;;
+    rclone-v1.76.0-dbx.3-osx-arm64.zip)      echo "7ad7013fa232401c927c91d999204f08d98385b6a6939a23d8ec26c3df3debd7" ;;
+    rclone-v1.76.0-dbx.3-osx-amd64.zip)      echo "c555bfb5e495418b68166e1765f9c5e888edbffa7dba0a1dc71396d6a10739ed" ;;
+    rclone-v1.76.0-dbx.3-linux-amd64.zip)    echo "49069737ad9ae2c726d8c211ae7eb9bca7be753aecd5b7899a9d54877eff09fb" ;;
+    rclone-v1.76.0-dbx.3-linux-arm64.zip)    echo "ade8dfe99f1916a27bbbae72a41a685797978f38a006ebdbbb3220d446cb6236" ;;
+    rclone-v1.76.0-dbx.3-windows-amd64.zip)  echo "a75e2a4a7404475f5bca7faef815e09871ebddde55c28328e9a9cbb847a189a3" ;;
     *) return 1 ;;
   esac
 }

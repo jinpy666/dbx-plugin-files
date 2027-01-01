@@ -30,8 +30,9 @@ SMB_NAME=dbx-files-docker-samba
 WEBDAV_NAME=dbx-files-docker-webdav
 FTP_NAME=dbx-files-docker-ftp
 ALL_NAMES="$MINIO_NAME $SFTP_NAME $SMB_NAME $WEBDAV_NAME $FTP_NAME"
-# rclone 工具镜像钉扎：与插件自带引擎同版本（scripts/fetch-rclone.sh 的
-# v1.75.1-dbx.1），口径同 scripts/container_smoke.sh——工具链不用浮动 tag。
+# rclone 工具镜像钉扎（仅作 MinIO/S3 客户端工具，不用浮动 tag；与内置引擎
+# scripts/fetch-rclone.sh 的 v1.76.0-dbx.3 已脱钩，引擎 minor 以
+# scripts/container_smoke.sh 的同 minor 校验为准）。
 RCLONE_IMAGE="rclone/rclone:1.75.1"
 
 die() { echo "FAIL: $*" >&2; exit 1; }
