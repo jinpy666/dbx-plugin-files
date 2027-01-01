@@ -520,11 +520,48 @@ pub async fn size(
 }
 
 // ---------------------------------------------------------------------------
-// files/chmod + 权限继承（issue #97，rclone fork sftp backend/command）
+// files/chmod + 权限继承（issue #97，rclone fork sftp/ftp backend/command）
 // ---------------------------------------------------------------------------
 
-/// `files/chmod`: apply POSIX permission bits through the sftp fork's
-/// `backend/command chmod` (mode is sent as a 4-digit octal string).
+/// `backend/command stat` result: permission bits when the backend reports
+/// them, plus the directory flag. FTP omits `mode` when the server does not
+/// advertise one (MLST UNIX.mode fact / ls-style LIST permission string).
+#[derive(Debug, PartialEq, Eq)]
+pub struct StatMode {
+    pub mode: Option<u32>,
+    pub is_dir: bool,
+}
+
+/// Why `backend/command chmod` cannot work on a connection (issue #97 FTP
+/// follow-up). Used to give one actionable message and to quiet the
+/// upload-inheritance warnings on connections where chmod cannot work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChmodSupport {
+    /// The engine answers "doesn't support backend commands": the bundled
+    /// (or PATH) rclone predates the FTP backend command.
+    EngineTooOld,
+    /// The engine has the FTP backend command but the server rejected
+    /// SITE CHMOD (202/500/502/504).
+    ServerUnsupported,
+}
+
+/// Classify a chmod / stat-mode failure into an engine-side or server-side
+/// SITE CHMOD gap; `None` when the error is unrelated (network, permissions,
+/// missing path, ...). The two markers are the stable texts the rclone fork
+/// and rc itself produce; the frontend maps them to localized copy.
+pub fn classify_chmod_error(error: &str) -> Option<ChmodSupport> {
+    if error.contains("doesn't support backend commands") {
+        Some(ChmodSupport::EngineTooOld)
+    } else if error.contains("SITE CHMOD unsupported by server") {
+        Some(ChmodSupport::ServerUnsupported)
+    } else {
+        None
+    }
+}
+
+/// `files/chmod`: apply POSIX permission bits through the sftp/ftp fork's
+/// `backend/command chmod` (mode is sent as a 4-digit octal string; FTP
+/// carries it to the server as `SITE CHMOD`).
 pub async fn chmod(client: &RcClient, fs: &str, remote: &str, mode: u32) -> Result<(), String> {
     client
         .call(
@@ -540,8 +577,9 @@ pub async fn chmod(client: &RcClient, fs: &str, remote: &str, mode: u32) -> Resu
     Ok(())
 }
 
-/// `backend/command stat` → permission bits + directory flag.
-pub async fn stat_mode(client: &RcClient, fs: &str, remote: &str) -> Result<(u32, bool), String> {
+/// `backend/command stat` → permission bits (when the backend reports them)
+/// + directory flag.
+pub async fn stat_mode(client: &RcClient, fs: &str, remote: &str) -> Result<StatMode, String> {
     let response = client
         .call(
             "backend/command",
@@ -560,20 +598,22 @@ pub async fn stat_mode(client: &RcClient, fs: &str, remote: &str) -> Result<(u32
         })?;
     parse_stat_mode(&response).ok_or_else(|| {
         format!(
-            "Failed to stat '{}' for permissions: missing mode",
+            "Failed to stat '{}' for permissions: malformed result",
             remote.trim_matches('/')
         )
     })
 }
 
-/// Parse the fork's `stat` result (`{"result":{"mode":"0755","isDir":true}}`).
-pub fn parse_stat_mode(response: &Value) -> Option<(u32, bool)> {
+/// Parse the fork's `stat` result (`{"result":{"mode":"0755","isDir":true}}`;
+/// FTP omits `mode` when the server does not report one).
+pub fn parse_stat_mode(response: &Value) -> Option<StatMode> {
     let result = response.get("result")?;
-    let mode = result.get("mode")?.as_str()?;
+    let mode = match result.get("mode") {
+        Some(Value::String(text)) => Some(u32::from_str_radix(text, 8).ok()? & 0o7777),
+        _ => None,
+    };
     let is_dir = result.get("isDir")?.as_bool()?;
-    // sftp FileMode strings may carry file-type bits ("100644").
-    let mode = u32::from_str_radix(mode, 8).ok()? & 0o7777;
-    Some((mode, is_dir))
+    Some(StatMode { mode, is_dir })
 }
 
 /// Permission bits a new entry inherits from its parent directory: a 0755
@@ -655,8 +695,11 @@ fn static_capabilities(backend_type: &str) -> Capabilities {
         // issue #100: user-metadata writes are an S3-vocabulary capability
         // (`x-amz-meta-*`), not a generic object-store one.
         metadata_write: super::metadata::metadata_write_supported(backend_type),
-        // issue #97: POSIX chmod exists only on the sftp fork's Command.
-        chmod: backend_type == "sftp",
+        // issue #97: POSIX chmod exists only on the fork's backend commands —
+        // sftp (SETSTAT) since 0.1.97, ftp (SITE CHMOD) since the engine that
+        // carries the vendored-jlaffaye fork. Both stay static here: engine/
+        // server gaps surface as actionable errors, not hidden menus.
+        chmod: matches!(backend_type, "sftp" | "ftp"),
         // 静态基线不知道空目录语义：交给 fsinfo 的 live 覆盖（未知 = None）。
         can_have_empty_directories: None,
     }
@@ -3455,19 +3498,59 @@ mod tests {
         let response = serde_json::json!({
             "result": { "mode": "0755", "isDir": true }
         });
-        assert_eq!(parse_stat_mode(&response), Some((0o755, true)));
+        assert_eq!(
+            parse_stat_mode(&response),
+            Some(StatMode { mode: Some(0o755), is_dir: true })
+        );
 
         // Extra future fields are ignored; a leading type digit is masked.
         let response = serde_json::json!({
             "result": { "mode": "100644", "isDir": false }
         });
-        assert_eq!(parse_stat_mode(&response), Some((0o644, false)));
+        assert_eq!(
+            parse_stat_mode(&response),
+            Some(StatMode { mode: Some(0o644), is_dir: false })
+        );
+
+        // FTP reports the directory flag without a mode when the server does
+        // not advertise one; a malformed mode also degrades to None.
+        let response = serde_json::json!({
+            "result": { "isDir": true }
+        });
+        assert_eq!(
+            parse_stat_mode(&response),
+            Some(StatMode { mode: None, is_dir: true })
+        );
 
         assert_eq!(parse_stat_mode(&serde_json::json!({"result": {}})), None);
         assert_eq!(
-            parse_stat_mode(&serde_json::json!({"result": {"mode": "nope"}})),
+            parse_stat_mode(&serde_json::json!({"result": {"mode": "nope", "isDir": false}})),
             None
         );
         assert_eq!(parse_stat_mode(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn chmod_errors_classify_engine_and_server_gaps() {
+        // The rc text for a backend without the fork's Commander.
+        assert_eq!(
+            classify_chmod_error(
+                "Failed to chmod 'x': ftp:vvv: doesn't support backend commands"
+            ),
+            Some(ChmodSupport::EngineTooOld)
+        );
+        // The fork's text for a server without SITE CHMOD.
+        assert_eq!(
+            classify_chmod_error(
+                "Failed to chmod 'x': command \"chmod\" failed: chmod \"x\": SITE CHMOD unsupported by server (502 Not implemented)"
+            ),
+            Some(ChmodSupport::ServerUnsupported)
+        );
+        // Unrelated failures stay unclassified.
+        assert_eq!(classify_chmod_error("dial tcp: connection refused"), None);
+        assert_eq!(
+            classify_chmod_error("Failed to chmod 'x': permission denied"),
+            None
+        );
     }
 }

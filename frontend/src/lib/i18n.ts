@@ -300,6 +300,8 @@ export const messages = {
     errNetwork: "Storage connection failed or timed out. Check the server address and network, then reconnect.",
     errConnectionNotReady: "This connection is not established in the background yet. Close this tab, then reopen the connection from the DBX sidebar.",
     errDownloadStream: "The download data stream was interrupted. The file was not saved completely — please retry.",
+    errChmodEngine: "FTP permissions need a newer bundled engine. Update the plugin to get SITE CHMOD support.",
+    errFtpChmodServer: "The FTP server does not support SITE CHMOD, so permissions cannot be changed.",
     // P2-6 / P2-10
     downloadNoneSelected: "Selection contains no downloadable files",
     nameExists: "\"{name}\" already exists — pick another name",
@@ -995,6 +997,8 @@ export const messages = {
     errNetwork: "La conexión de almacenamiento ha fallado o ha agotado el tiempo de espera. Comprueba la dirección del servidor y la red, y vuelve a conectarte.",
     errConnectionNotReady: "Esta conexión aún no se ha establecido en segundo plano. Cierra esta pestaña y vuelve a abrir la conexión en la barra lateral de DBX.",
     errDownloadStream: "El flujo de datos de la descarga se interrumpió. El archivo no se guardó por completo; inténtalo de nuevo.",
+    errChmodEngine: "Los permisos FTP requieren un motor integrado más reciente. Actualiza el complemento para obtener compatibilidad con SITE CHMOD.",
+    errFtpChmodServer: "El servidor FTP no admite SITE CHMOD, por lo que no se pueden cambiar los permisos.",
     downloadNoneSelected: "La selección no contiene archivos descargables",
     nameExists: "«{name}» ya existe; elige otro nombre",
     // R3-P2-4/5/6/8：文件名校验、覆盖确认、过滤无匹配、列表 a11y
@@ -1678,6 +1682,8 @@ export const messages = {
     errNetwork: "La connessione di archiviazione non è riuscita o è scaduta. Controlla l’indirizzo del server e la rete, poi riconnettiti.",
     errConnectionNotReady: "Questa connessione non è ancora stata stabilita in background. Chiudi questa scheda e riapri la connessione dalla barra laterale di DBX.",
     errDownloadStream: "Il flusso di dati del download è stato interrotto. Il file non è stato salvato completamente: riprova.",
+    errChmodEngine: "I permessi FTP richiedono un motore integrato più recente. Aggiorna il plugin per ottenere il supporto di SITE CHMOD.",
+    errFtpChmodServer: "Il server FTP non supporta SITE CHMOD: non è possibile modificare i permessi.",
     downloadNoneSelected: "La selezione non contiene file scaricabili",
     nameExists: "«{name}» esiste già; scegli un altro nome",
     // R3-P2-4/5/6/8：文件名校验、覆盖确认、过滤无匹配、列表 a11y
@@ -2361,6 +2367,8 @@ export const messages = {
     errNetwork: "ストレージ接続に失敗したか、タイムアウトしました。サーバーのアドレスとネットワークを確認してから再接続してください。",
     errConnectionNotReady: "この接続はまだバックグラウンドで確立されていません。このタブを閉じてから、DBX のサイドバーで接続を開き直してください。",
     errDownloadStream: "ダウンロードのデータストリームが中断しました。ファイルは完全に保存されていません。再試行してください。",
+    errChmodEngine: "FTP の権限には新しい内蔵エンジンが必要です。SITE CHMOD 対応のためプラグインを更新してください。",
+    errFtpChmodServer: "FTP サーバーが SITE CHMOD に対応していないため、権限を変更できません。",
     downloadNoneSelected: "選択項目にダウンロード可能なファイルがありません",
     nameExists: "「{name}」はすでに存在します。別の名前を指定してください",
     // R3-P2-4/5/6/8：ファイル名検証・上書き確認・フィルター不一致・リスト a11y
@@ -3044,6 +3052,8 @@ export const messages = {
     errNetwork: "A conexão de armazenamento falhou ou excedeu o tempo limite. Verifique o endereço do servidor e a rede e conecte-se novamente.",
     errConnectionNotReady: "Esta conexão ainda não foi estabelecida em segundo plano. Feche esta aba e abra novamente a conexão na barra lateral do DBX.",
     errDownloadStream: "O fluxo de dados do download foi interrompido. O arquivo não foi salvo por completo — tente novamente.",
+    errChmodEngine: "As permissões de FTP exigem um mecanismo integrado mais recente. Atualize o plugin para obter suporte a SITE CHMOD.",
+    errFtpChmodServer: "O servidor FTP não é compatível com SITE CHMOD, por isso não é possível alterar as permissões.",
     downloadNoneSelected: "A seleção não contém arquivos baixáveis",
     nameExists: "\"{name}\" já existe; escolha outro nome",
     // R3-P2-4/5/6/8：文件名校验、覆盖确认、过滤无匹配、列表 a11y
@@ -3730,6 +3740,8 @@ export const messages = {
     errNetwork: "存储连接失败或超时。请检查服务器地址和网络后重新连接。",
     errConnectionNotReady: "该连接尚未在后台建立:请关闭本页签,然后在 DBX 左侧连接列表重新打开该连接。",
     errDownloadStream: "下载数据流中断,文件未能完整保存,请重试。",
+    errChmodEngine: "FTP 权限修改需要更新版的内置引擎,请升级插件以获得 SITE CHMOD 支持。",
+    errFtpChmodServer: "服务器不支持 SITE CHMOD,无法修改权限。",
     downloadNoneSelected: "所选内容中没有可下载的文件",
     nameExists: "「{name}」已存在，请更换名称",
     // R3-P2-4/5/6/8：文件名校验、覆盖确认、过滤无匹配、列表 a11y
@@ -4414,6 +4426,8 @@ export const messages = {
     errNetwork: "儲存連線失敗或逾時。請檢查伺服器位址和網路後重新連線。",
     errConnectionNotReady: "該連線尚未在背景建立:請關閉本頁籤,然後在 DBX 左側連線清單重新開啟該連線。",
     errDownloadStream: "下載資料流中斷,檔案未能完整儲存,請重試。",
+    errChmodEngine: "FTP 權限修改需要新版內建引擎,請升級外掛以取得 SITE CHMOD 支援。",
+    errFtpChmodServer: "伺服器不支援 SITE CHMOD,無法修改權限。",
     downloadNoneSelected: "所選內容中沒有可下載的檔案",
     nameExists: "「{name}」已存在，請更換名稱",
     // R3-P2-4/5/6/8：檔案名稱驗證、覆蓋確認、過濾無匹配、清單 a11y

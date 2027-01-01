@@ -3340,3 +3340,119 @@ fork CI。
 本轮不实施。原因：rclone 使用的 FTP 客户端库无发送 SITE 命令的 API，需在 fork
 的客户端库层补 SITE 通道（此前 2026-12 复核结论，见上方 #97 相关记录），工程量
 大且与本轮 #121 的 ftp findItem 改造叠加回归风险。SFTP 段已随 0.1.97-beta.1 交付。
+
+## #97 FTP 段：SITE CHMOD + 上传/建目录权限继承（2027-01-01）
+
+2026-12-24 排期决策的落地。结论先行：`jlaffaye/ftp` v0.2.4 **没有任何
+对外发送任意控制命令的 API**（`ServerConn.cmd` 与底层 `conn` 均未导出，
+无 SITE/RawCmd 形态方法）——但无需再开第二个 GitHub fork 仓库：改为把
+该库按 v0.2.4 **vendor 进 rclone fork 仓内**（k8s staging 同款嵌套模块
+形态），补丁全部收敛在一个仓库里，fork CI 离线可构建。
+
+### rclone fork（dbx-issue97-ftp-chmod 分支，本地提交 15bf276b6 + b26809852）
+
+- `lib/vendor/ftp/`：vendored `jlaffaye/ftp v0.2.4`（含上游测试与 LICENSE，
+  ISC）+ 两处补丁（`dbx_patch_test.go` 逐项钉住）：
+  - `ServerConn.RawCmd`：导出一次性控制命令通道（复用库自带 CR/LF 注入
+    防护；class 不匹配的应答仍回传 code+message，调用方可归类 5xx）。
+  - `Entry.Mode *os.FileMode`：RFC-3659 `UNIX.mode` fact 与 ls 权限串
+    （含 setuid/setgid/sticky）解析；服务器不报则保持 nil。
+  - fork 根 `go.mod` 增 `replace github.com/jlaffaye/ftp => ./lib/vendor/ftp`。
+- `backend/ftp` 新增 `fs.Commander`（对齐 #97 sftp 补丁形态）：
+  - `chmod`：`arg=[path, octalMode]`，mode 0..0o7777，四位八进制
+    `SITE CHMOD <mode> <path>`（vsftpd/proftpd/pure-ftpd/pyftpdlib 原生
+    支持）；服务器答 202/500/502/504 归类为
+    `SITE CHMOD unsupported by server (NNN …)`，其余照常透传。
+  - `stat`：`arg=[path]` → `{mode?, isDir}`。mode 来源尽力而为：
+    MLST `UNIX.mode` fact（连接建立时 best-effort `OPTS MLST` 协商完整
+    fact 集——pyftpdlib/proftpd 默认 fact 集不含 unix.mode，协商后才有）；
+    无 MLST 服务器（vsftpd）回退「LIST 父目录按名匹配」取 ls 权限串。
+    与 #121 的 `findItem` 热路径不同，stat 是显式命令，一次有界父目录
+    LIST 可接受；MLST 已确认条目而 listing 补不到 mode 时按 mode 未知
+    成功返回（隐藏文件等场景不误报不存在）。
+  - `Object.Metadata` 暴露 mode（files/info 的 `detail.mode` 对 ftp 文件
+    可用），`FileInfo.mode` 贯穿 NewObject/List/getInfo。
+  - 连接建立后 best-effort `OPTS MLST type;size;modify;perm;unique;
+    UNIX.mode;UNIX.uid;UNIX.gid;`（`RawCmd(-1,…)`，不理解的服务器答 5xx
+    即忽略，回落 LIST 权限串路径）。
+- 单测：脚本化假服务器钉住 SITE CHMOD 线上形态、unsupported 归类、
+  参数校验、MLST mode、MLSD 无 mode 语义、LIST-only 服务器按名匹配、
+  缺失条目 NotFound、Metadata 投影；vendored 模块全量上游测试 + dbx
+  补丁测试全绿（macOS 本机 `go test -short ./...` 仅 `cmd/serve/s3` 与
+  `backend/ftp` 的 TestIntegration* 因无 flock（testserver 基建依赖）
+  失败，基线同样失败，环境性既有）。
+
+### 插件
+
+- `files/chmod` 门禁放宽到 `sftp` | `ftp`（capabilities `chmod` 同步为
+  二者；引擎/服务器是否真支持由错误面区分，能力位只声明协议通道）。
+  错误映射（`ops::classify_chmod_error`）：
+  - `doesn't support backend commands`（内置引擎 v1.76.0-dbx.2 尚无 ftp
+    backend command）→ 前端映射 `errChmodEngine`（升级内置引擎提示）；
+  - `SITE CHMOD unsupported by server`（fork 在，服务器拒绝）→ 前端
+    `errFtpChmodServer`（「服务器不支持 SITE CHMOD」）。
+  两条均为 `friendlyError` 规则 + 七语文案；chmod 对话框与
+  `files/chmod/warning` 提示的插值同步走 friendlyError。
+- **权限继承扩展到 FTP**：`inherit_permissions` 门禁同放宽；stat 结果
+  改为 `StatMode{mode: Option<u32>, is_dir}`——mode 未知（服务器不报）
+  的父目录把 `None` 一起写进 60s ModeCache（批上传每父目录只 stat 一
+  次），静默跳过继承不告警。引擎/服务器不支持类失败把连接记入
+  `chmod_unavailable`（`RcloneEngine` 新增 HashSet）：继承链路静默停
+  （首次失败仍告警一次带 gap 原因），手动 chmod 不受影响照常尝试。
+- smoke：ftp 段新增 `ftp-chmod-capability` / `ftp-chmod-manual-file` /
+  `ftp-chmod-inherit-upload`（目录 0700 → 上传文件回读 0600）/
+  `ftp-chmod-inherit-mkdir`（0700 父目录 mkdir 子目录，经子目录内文件
+  回读间接断言；服务器默认 0755 时该断言会失败，能区分「继承生效」与
+  「服务器默认」）——每步先以 chmod 探针归因：引擎过旧 / 服务器不
+  支持分别 SKIP 带明确原因（仓库 smoke 规则：不支持 ≠ FAIL）。
+- 文案：`errChmodEngine` / `errFtpChmodServer` 七语（en/es/it/ja/pt/
+  zh-CN/zh-TW）；协议文档 `files/chmod` 行与 capabilities 行更新；
+  `contrib/rclone-fork/README.md` 改造内容表新增 ftp SITE CHMOD 行。
+
+### 验证
+
+### 验证
+
+- rclone fork（darwin-arm64 本机）：`go test`（vendored 模块全量上游测试 +
+  dbx 补丁测试 + `backend/ftp` 非集成测试）全绿；`go test -short ./...`
+  全树仅 `cmd/serve/s3` 与 `backend/ftp` 的 `TestIntegration*` 因本机无
+  `flock`（testserver 基建依赖）失败，基线（`v1.76.0-dbx.2`）同样失败，
+  环境性既有。
+- 端到端（release sidecar + pyftpdlib 2.0.1 本地容器同款服务器）：
+  - **随包引擎 v1.76.0-dbx.2**（FTP 通道未上线）：全套
+    `smoke_test.py` 113 PASS / 8 SKIP / 0 FAIL，`ftp-chmod-manual-file` /
+    `ftp-chmod-inherit-upload` / `ftp-chmod-inherit-mkdir` 各自 SKIP 并
+    带明确原因（引擎过旧），`ftp-chmod-capability` PASS。
+  - **fork 构建引擎**（本地 `go build`，含 vendored 补丁）：全套
+    116 PASS / 5 SKIP / 0 FAIL，四个 ftp-chmod 用例全过——
+    `SITE CHMOD 0640` 经 `files/info` 回读 0640；0700 父目录上传继承
+    0600；0700 父目录 mkdir 子目录经子目录内文件回读间接断言继承生效。
+    期间实测修掉一个真实 bug：pyftpdlib 的 `UNIX.mode` fact 带 Python
+    oct() 前缀（`unix.mode=0o644`），base-8 ParseUint 拒绝 → vendored
+    解析器补 `0o/0O` 前缀剥离（fork `fix(lib)` 提交，测试钉住两种格式）。
+- `cargo test --locked`：659 通过 / 1 失败——既有环境性 flake
+  `second_copy_skips_identical_and_ignore_times_resends`（0.1.101 小节
+  已记录；brew rclone ≥1.76 抢占 PATH 时触发，两轮复现均为同一用例）。
+  附注：`live_test_connection_fs_and_s3_error_passthrough` 在随包引擎上
+  本机偶发长挂（brew 引擎通过），与本项目文件无关。
+- 前端：`pnpm typecheck` / `test`（98 文件 811 用例，含 friendlyError 新
+  规则用例）/ `build` 全绿。
+- framed smoke（release sidecar + 随包引擎）：PASS 86 / SKIP 6 / FAIL 0；
+  MCP smoke：total=31 PASS=24 FAIL=0 SKIP=7；`dbx-plugin package` 产出
+  `io.dbx.files-0.1.102-darwin-arm64.dbxp` 成功。
+- `cargo fmt --check` / `cargo clippy -D warnings`：HEAD 基线即不通过
+  （38 文件 ~500 fmt hunks、107 clippy errors，CI 无此两道闸），本次改动
+  未新增任何错误行（逐条比对 error 位置与本次 diff 区域无交集；
+  permissions.rs 全文 0 clippy error）。
+- 其余 4 平台（linux amd64/arm64、windows、darwin amd64）由 fork CI 构建
+  后才能随引擎发行验证；本地只验证了 darwin-arm64。
+
+**已知事项与后续**：
+- fork 分支 `dbx-issue97-ftp-chmod`（本地提交 15bf276b6 + d1272ebcd +
+  374ebc5aa）**尚未推送**（本任务不动 GitHub）。点亮顺序：推分支 →
+  `go test` / `make quicktest` → 打 `v1.76.0-dbx.3` tag 触发
+  `dbx-plugin-build.yml`（5 平台构建 + Release + SHA256SUMS）→ 更新
+  `scripts/fetch-rclone.sh` 的 `RCLONE_VERSION` / 5 项 `pinned_sha256`
+  （顺手把 `docker_env.sh` 的工具镜像钉扎对齐）→ 随包引擎更新后 FTP
+  chmod/继承自然生效（能力位与错误映射本版已就位）。
+- #97 关闭动作待引擎随包发布后由维护者执行（本任务不操作 GitHub）。

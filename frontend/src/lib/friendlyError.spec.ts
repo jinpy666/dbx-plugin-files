@@ -31,6 +31,28 @@ describe("friendlyError", () => {
     );
   });
 
+  it("maps FTP chmod gaps to actionable guidance (issue #97 FTP)", () => {
+    // 引擎过旧：rc 原文（bundled engine v1.76.0-dbx.2 无 ftp backend command）。
+    expect(friendlyError(
+      "Failed to chmod 'docs': ftp:conn:21: doesn't support backend commands",
+      t,
+    )).toBe("FTP 权限修改需要更新版的内置引擎,请升级插件以获得 SITE CHMOD 支持。");
+    // 服务器拒绝 SITE CHMOD：fork 原文（含 5xx 码）。
+    expect(friendlyError(
+      "Failed to chmod 'docs': command \"chmod\" failed: chmod \"docs\": SITE CHMOD unsupported by server (502 Not implemented)",
+      t,
+    )).toBe("服务器不支持 SITE CHMOD,无法修改权限。");
+    // 继承警告的 chmod_gap_reason 同款标记也要被映射。
+    expect(friendlyError(
+      "FTP permissions are not available: SITE CHMOD unsupported by server",
+      t,
+    )).toBe("服务器不支持 SITE CHMOD,无法修改权限。");
+    // 普通权限失败仍走通用权限文案。
+    expect(friendlyError("chmod /hz: 550 Permission denied", t)).toBe(
+      "没有操作权限。请检查连接凭据、访问权限和只读设置。",
+    );
+  });
+
   it("keeps unknown messages verbatim (fallback to raw)", () => {
     expect(friendlyError("mock backend failure for /error-dir", t)).toBe("mock backend failure for /error-dir");
   });

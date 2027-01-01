@@ -10,6 +10,13 @@ const RULES: ReadonlyArray<{ pattern: RegExp; key: string }> = [
   // 下载泵数据流异常（帧队列溢出 / 空帧）：内部英文串对七语用户不可读，
   // 映射成「下载中断请重试」。先于网络类规则，两条串都不含网络词，仅防漂移。
   { pattern: /download frame (?:queue overflow|carried no data)/i, key: "errDownloadStream" },
+  // issue #97 FTP 段：chmod 的两类「不可用」给可操作文案——内置引擎过旧
+  // （rc 原文 "doesn't support backend commands"）与服务器拒绝 SITE CHMOD
+  // （fork 原文 "SITE CHMOD unsupported by server (5xx …)"；后端继承警告的
+  // chmod_gap_reason 也带同款标记）。先于权限/网络类规则：两条原文均不含
+  // 那些触发词，仅防漂移。
+  { pattern: /doesn't support backend commands/i, key: "errChmodEngine" },
+  { pattern: /SITE CHMOD unsupported by server/i, key: "errFtpChmodServer" },
   // 连接未在 sidecar registry 注册：binding() 的 "Connection is not connected
   // (rclone engine)"、mock/MCP 路由的 "Unknown connectionId '…'; connect first"。
   // 双栏跨连接选择器指向宿主其它连接、或宿主切换激活连接的 connect 尚未完成。

@@ -653,16 +653,17 @@ impl Plugin {
                 Ok(json!({ "success": true }))
             }
             "files/chmod" => {
-                // issue #97: POSIX chmod on SFTP (fork backend/command). The
-                // mode is validated by ChmodRequest; the backend check is a
-                // second gate so a client that ignored the capability bit
-                // still gets an actionable error instead of an rc failure.
+                // issue #97: POSIX chmod on SFTP (fork SETSTAT) and FTP
+                // (fork SITE CHMOD). The mode is validated by ChmodRequest;
+                // the backend check is a second gate so a client that
+                // ignored the capability bit still gets an actionable error
+                // instead of an rc failure.
                 let request: model::ChmodRequest = parse(params)?;
                 let binding = self.rclone.binding(&request.connection_id)?;
                 ensure_binding_writable(&binding)?;
-                if binding.backend_type != "sftp" {
+                if !matches!(binding.backend_type.as_str(), "sftp" | "ftp") {
                     return Err(format!(
-                        "chmod is only supported on SFTP connections (got '{}')",
+                        "chmod is only supported on SFTP/FTP connections (got '{}')",
                         binding.backend_type
                     ));
                 }
@@ -3281,10 +3282,15 @@ impl Plugin {
     }
 
     /// issue #97: inherit the destination directory's POSIX mode after an
-    /// SFTP upload or mkdir. Best-effort — a failure emits a
+    /// SFTP or FTP upload or mkdir. Best-effort — a failure emits a
     /// `files/chmod/warning` event and never fails the upload. The parent
     /// mode is cached briefly (`permissions::ModeCache`) so batch uploads do
-    /// not stat the same directory once per file.
+    /// not stat the same directory once per file; FTP parents whose server
+    /// reports no mode cache that outcome and skip silently.
+    ///
+    /// FTP-only: when the engine predates the FTP backend command, or the
+    /// server rejects SITE CHMOD, the connection is marked unavailable and
+    /// inheritance stops attempting (the first failure still warns once).
     async fn inherit_permissions(
         &self,
         connection_id: &str,
@@ -3296,7 +3302,12 @@ impl Plugin {
         let Ok(binding) = self.rclone.binding(connection_id) else {
             return;
         };
-        if binding.backend_type != "sftp" {
+        let backend = binding.backend_type.as_str();
+        if !matches!(backend, "sftp" | "ftp") {
+            return;
+        }
+        let is_ftp = backend == "ftp";
+        if is_ftp && rclone_lock(&self.rclone.chmod_unavailable).contains(connection_id) {
             return;
         }
         // Root-level targets inherit from the connection root, which the
@@ -3316,24 +3327,61 @@ impl Plugin {
         let parent_mode = match cached {
             Some(mode) => mode,
             None => match rclone::ops::stat_mode(&client, &fs, &parent).await {
-                Ok((mode, _)) => {
+                Ok(stat) => {
                     rclone_lock(&self.rclone.parent_modes).insert(
                         key,
-                        mode,
+                        stat.mode,
                         std::time::Instant::now(),
                     );
-                    mode
+                    stat.mode
                 }
                 Err(error) => {
+                    if let Some(gap) = rclone::ops::classify_chmod_error(&error) {
+                        self.mark_chmod_unavailable(connection_id);
+                        if is_ftp {
+                            emit_chmod_warning(
+                                emitter,
+                                connection_id,
+                                remote_path,
+                                task_id,
+                                &chmod_gap_reason(gap),
+                            );
+                            return;
+                        }
+                    }
                     emit_chmod_warning(emitter, connection_id, remote_path, task_id, &error);
                     return;
                 }
             },
         };
+        // FTP servers that do not advertise modes cannot inherit; the absent
+        // mode is cached above, so this stays silent and cheap.
+        let Some(parent_mode) = parent_mode else {
+            return;
+        };
         let mode = rclone::ops::inherited_mode(parent_mode, is_dir);
         if let Err(error) = rclone::ops::chmod(&client, &fs, remote_path, mode).await {
+            if let Some(gap) = rclone::ops::classify_chmod_error(&error) {
+                self.mark_chmod_unavailable(connection_id);
+                if is_ftp {
+                    emit_chmod_warning(
+                        emitter,
+                        connection_id,
+                        remote_path,
+                        task_id,
+                        &chmod_gap_reason(gap),
+                    );
+                    return;
+                }
+            }
             emit_chmod_warning(emitter, connection_id, remote_path, task_id, &error);
         }
+    }
+
+    /// Remember that chmod cannot work on this connection (engine or server
+    /// gap), so upload/mkdir inheritance goes quiet until reconnect.
+    fn mark_chmod_unavailable(&self, connection_id: &str) {
+        rclone_lock(&self.rclone.chmod_unavailable).insert(connection_id.to_string());
     }
 
     /// Phase B `files/upload/finish` byte path: waits out in-flight frames
@@ -5201,6 +5249,21 @@ fn emit_chmod_warning(
             "message": message,
         }),
     );
+}
+
+/// Stable one-line reason for a connection where chmod cannot work (issue #97
+/// FTP follow-up). Sent in the one-time inheritance warning; the frontend
+/// maps both markers to localized copy (`errChmodEngine`/`errFtpChmodServer`).
+fn chmod_gap_reason(gap: rclone::ops::ChmodSupport) -> String {
+    match gap {
+        rclone::ops::ChmodSupport::EngineTooOld => {
+            "FTP permissions need a newer bundled rclone engine: doesn't support backend commands"
+                .to_string()
+        }
+        rclone::ops::ChmodSupport::ServerUnsupported => {
+            "FTP permissions are not available: SITE CHMOD unsupported by server".to_string()
+        }
+    }
 }
 
 /// Progress payload builder mirroring `transfers.rs::emit_job_progress`

@@ -1,10 +1,15 @@
 //! Parent-directory mode cache for issue #97 permission inheritance.
 //!
-//! Every SFTP upload / mkdir can inherit the destination directory's POSIX
-//! mode. Statting the parent per entry would double the rc round trips of a
-//! batch upload, so modes are cached for a short TTL. A manual `files/chmod`
-//! on a directory invalidates its own key so the next upload sees the new
-//! mode immediately.
+//! Every SFTP/FTP upload / mkdir can inherit the destination directory's
+//! POSIX mode. Statting the parent per entry would double the rc round trips
+//! of a batch upload, so modes are cached for a short TTL. A manual
+//! `files/chmod` on a directory invalidates its own key so the next upload
+//! sees the new mode immediately.
+//!
+//! The cached value is `Option<u32>`: FTP servers only report modes when they
+//! advertise them (MLST UNIX.mode fact / ls-style LIST), and caching the
+//! "unknown" outcome keeps a mode-less parent from being re-statted once per
+//! uploaded file.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -24,7 +29,7 @@ pub fn mode_cache_key(connection_id: &str, parent_remote: &str) -> String {
 
 #[derive(Debug)]
 pub struct ModeCache {
-    entries: HashMap<String, (u32, Instant)>,
+    entries: HashMap<String, (Option<u32>, Instant)>,
     ttl: Duration,
     max_entries: usize,
 }
@@ -38,8 +43,9 @@ impl ModeCache {
         }
     }
 
-    /// Cached mode for `key`, or `None` once the TTL has passed.
-    pub fn get(&mut self, key: &str, now: Instant) -> Option<u32> {
+    /// Cached mode outcome for `key` (`Some(Some(mode))` = mode known,
+    /// `Some(None)` = server reported none), or `None` once the TTL passed.
+    pub fn get(&mut self, key: &str, now: Instant) -> Option<Option<u32>> {
         let (mode, inserted_at) = *self.entries.get(key)?;
         if now.saturating_duration_since(inserted_at) > self.ttl {
             self.entries.remove(key);
@@ -48,8 +54,9 @@ impl ModeCache {
         Some(mode)
     }
 
-    /// Store `mode`, evicting the oldest entry when the map is full.
-    pub fn insert(&mut self, key: String, mode: u32, now: Instant) {
+    /// Store `mode` (or the lack of one), evicting the oldest entry when the
+    /// map is full.
+    pub fn insert(&mut self, key: String, mode: Option<u32>, now: Instant) {
         if self.entries.len() >= self.max_entries && !self.entries.contains_key(&key) {
             if let Some(oldest) = self
                 .entries
@@ -88,11 +95,11 @@ mod tests {
     fn returns_values_within_the_ttl_and_drops_them_after() {
         let mut cache = ModeCache::default();
         let now = Instant::now();
-        cache.insert(mode_cache_key("conn-1", "dir"), 0o755, now);
+        cache.insert(mode_cache_key("conn-1", "dir"), Some(0o755), now);
 
         assert_eq!(
             cache.get(&mode_cache_key("conn-1", "dir"), now + Duration::from_secs(30)),
-            Some(0o755)
+            Some(Some(0o755))
         );
         assert_eq!(
             cache.get(&mode_cache_key("conn-1", "dir"), now + Duration::from_secs(61)),
@@ -104,7 +111,7 @@ mod tests {
     fn keys_separate_connections_and_parents() {
         let mut cache = ModeCache::default();
         let now = Instant::now();
-        cache.insert(mode_cache_key("conn-1", "dir"), 0o755, now);
+        cache.insert(mode_cache_key("conn-1", "dir"), Some(0o755), now);
         assert_eq!(cache.get(&mode_cache_key("conn-2", "dir"), now), None);
         assert_eq!(cache.get(&mode_cache_key("conn-1", "other"), now), None);
     }
@@ -114,7 +121,7 @@ mod tests {
         let mut cache = ModeCache::default();
         let now = Instant::now();
         let key = mode_cache_key("conn-1", "dir");
-        cache.insert(key.clone(), 0o755, now);
+        cache.insert(key.clone(), Some(0o755), now);
         cache.invalidate(&key);
         assert_eq!(cache.get(&key, now), None);
     }
@@ -123,13 +130,27 @@ mod tests {
     fn evicts_the_oldest_entry_when_full() {
         let mut cache = ModeCache::new(Duration::from_secs(60), 2);
         let now = Instant::now();
-        cache.insert("a".into(), 0o644, now);
-        cache.insert("b".into(), 0o644, now + Duration::from_secs(1));
-        cache.insert("c".into(), 0o644, now + Duration::from_secs(2));
+        cache.insert("a".into(), Some(0o644), now);
+        cache.insert("b".into(), Some(0o644), now + Duration::from_secs(1));
+        cache.insert("c".into(), Some(0o644), now + Duration::from_secs(2));
 
         assert_eq!(cache.len(), 2);
         assert_eq!(cache.get("a", now + Duration::from_secs(2)), None);
         assert!(cache.get("b", now + Duration::from_secs(2)).is_some());
         assert!(cache.get("c", now + Duration::from_secs(2)).is_some());
+    }
+
+    #[test]
+    fn caches_a_reported_mode_absence_like_a_value() {
+        // FTP parents on servers without mode reporting hit this path: the
+        // unknown outcome is cached so a batch upload stats the parent once,
+        // not once per file.
+        let mut cache = ModeCache::default();
+        let now = Instant::now();
+        cache.insert(mode_cache_key("conn-1", "dir"), None, now);
+        assert_eq!(
+            cache.get(&mode_cache_key("conn-1", "dir"), now + Duration::from_secs(10)),
+            Some(None)
+        );
     }
 }

@@ -128,9 +128,16 @@ pub struct RcloneEngine {
     /// so a late finish replays the stored outcome instead of reporting
     /// not-found.
     pub jobs: std::sync::Mutex<std::collections::HashMap<String, crate::transfers::TransferJob>>,
-    /// issue #97: destination-directory mode cache for SFTP upload/mkdir
+    /// issue #97: destination-directory mode cache for SFTP/FTP upload/mkdir
     /// permission inheritance (60 s TTL; manual chmod invalidates its key).
+    /// Values are `Option<u32>`: FTP servers that report no modes cache the
+    /// unknown outcome so batch uploads stat the parent once.
     pub parent_modes: std::sync::Mutex<permissions::ModeCache>,
+    /// issue #97 FTP follow-up: connections whose chmod is known impossible —
+    /// engine predates the FTP backend command, or the server rejects
+    /// SITE CHMOD. Upload/mkdir inheritance stops attempting (and warning)
+    /// on these; manual `files/chmod` still tries and reports fresh.
+    pub chmod_unavailable: std::sync::Mutex<std::collections::HashSet<String>>,
     /// Phase D transfers-history persistence: hydrated `Option<Arc<Store>>`
     /// (set once by `Plugin::new`). Terminal single-file jobs are appended to
     /// the shared `transfers.json`, so the reveal/open local-download
@@ -231,6 +238,7 @@ impl RcloneEngine {
             downloads: std::sync::Mutex::new(std::collections::HashMap::new()),
             jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
             parent_modes: std::sync::Mutex::new(permissions::ModeCache::default()),
+            chmod_unavailable: std::sync::Mutex::new(std::collections::HashSet::new()),
             history: std::sync::Mutex::new(None),
             tunnels: tokio::sync::Mutex::new(tunnel::TunnelSupervisor::new()),
             work: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),

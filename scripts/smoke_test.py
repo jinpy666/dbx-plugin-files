@@ -15,8 +15,9 @@ Drives the sidecar over its stdio-framed protocol (sidecar_client.py):
   - webdav section (Apache mod_dav container): full protocol face (native
     copy/rename, no presign) — SKIP unless DBX_FILES_WEBDAV_* is set
   - ftp section (pyftpdlib container): full protocol face with the read→write
-    job-degrade paths (the rclone ftp backend has no server-side copy) — SKIP
-    unless DBX_FILES_FTP_* is set
+    job-degrade paths (the rclone ftp backend has no server-side copy), plus
+    the issue #97 SITE CHMOD face (engine/server gaps SKIP with a reason) —
+    SKIP unless DBX_FILES_FTP_* is set
   - sftp-native section: the dedicated password-auth face (keyfile auth is
     pinned by the plain sftp section above) — SKIP unless
     DBX_FILES_SFTP_NATIVE_HOST/PORT/USER/PASSWORD/KEY/BASE are set
@@ -366,6 +367,78 @@ def scenario_chmod(runner: Runner, base: str) -> None:
         assert mode.endswith("640"), f"manual chmod not reflected: {mode!r}"
     runner.step("chmod-manual-file", _manual_file)
 
+
+def scenario_ftp_chmod(runner: Runner, base: str) -> None:
+    """issue #97 FTP half: SITE CHMOD backend command + upload inheritance.
+
+    Runtime gates turn the chmod steps into SKIP instead of FAIL (repo smoke
+    rule: unsupported ≠ FAIL):
+    - engine: the bundled engine must carry the fork's FTP backend command —
+      v1.76.0-dbx.2 answers rc's "doesn't support backend commands" until a
+      fork release with the FTP patch ships;
+    - server: pyftpdlib supports SITE CHMOD natively; foreign servers that
+      answer the fork's "SITE CHMOD unsupported by server" SKIP too.
+
+    Inheritance asserts the SFTP rule on FTP: a 0700 parent yields 0600
+    files (0700 & 0o666) and 0700 subdirectories (0700 & 0o777).
+    """
+    cid = runner.connection_id
+    probe = f"{base}/perm-probe.txt"
+
+    def _require_chmod():
+        """Chmod the probe file; raise SkipStep for engine/server gaps so the
+        whole scenario reads SKIP with the precise reason."""
+        try:
+            upload_bytes(runner, probe, b"probe")
+            runner.call("files/chmod", {"connectionId": cid, "path": probe, "mode": "0644"})
+        except SidecarError as error:
+            message = str(error)
+            if "doesn't support backend commands" in message:
+                raise SkipStep("bundled engine predates FTP backend/command chmod (needs engine v1.76.0-dbx.3)")
+            if "SITE CHMOD unsupported by server" in message:
+                raise SkipStep("FTP server does not support SITE CHMOD")
+            raise
+
+    def _entry_mode(remote: str) -> str:
+        info = runner.call("files/info", {"connectionId": cid, "path": remote})
+        return (info.get("detail") or {}).get("mode") or ""
+
+    def _capability():
+        caps = runner.call("files/capabilities", {"connectionId": cid})
+        assert caps.get("chmod") is True, f"ftp must declare chmod: {caps!r}"
+    runner.step("ftp-chmod-capability", _capability)
+
+    def _manual_file():
+        _require_chmod()
+        remote = f"{base}/perm/manual.txt"
+        upload_bytes(runner, remote, b"manual")
+        runner.call("files/chmod", {"connectionId": cid, "path": remote, "mode": "0640"})
+        mode = _entry_mode(remote)
+        assert mode.endswith("640"), f"ftp manual chmod not reflected: {mode!r}"
+    runner.step("ftp-chmod-manual-file", _manual_file)
+
+    def _inherit_upload():
+        _require_chmod()
+        runner.call("files/mkdir", {"connectionId": cid, "path": f"{base}/perm"})
+        runner.call("files/chmod", {"connectionId": cid, "path": f"{base}/perm", "mode": "0700"})
+        remote = f"{base}/perm/inherited.txt"
+        upload_bytes(runner, remote, b"inherited")
+        mode = _entry_mode(remote)
+        # pyftpdlib default STOR mode is 0644; only inheritance explains 600.
+        assert mode.endswith("600"), f"ftp upload did not inherit 0600 from a 0700 parent: {mode!r}"
+    runner.step("ftp-chmod-inherit-upload", _inherit_upload)
+
+    def _inherit_mkdir():
+        _require_chmod()
+        child = f"{base}/perm/child"
+        runner.call("files/mkdir", {"connectionId": cid, "path": child})
+        remote = f"{child}/deep.txt"
+        upload_bytes(runner, remote, b"deep")
+        mode = _entry_mode(remote)
+        # A server-default child (0755 under the container umask) would give
+        # a 644 file; 600 proves the child dir inherited the 0700 parent.
+        assert mode.endswith("600"), f"ftp mkdir child did not inherit 0700 parent: file mode {mode!r}"
+    runner.step("ftp-chmod-inherit-mkdir", _inherit_mkdir)
 
 def assert_protocol_contract(runner: Runner, protocol: str) -> None:
     """Capability contract shared by the protocol-specialized sections
@@ -1448,7 +1521,9 @@ def run_ftp_section(client: SidecarClient) -> None:
         scenario_ftp_capabilities(runner)
         scenario_structure(runner, base)
         scenario_smb_stat_rmdir(runner, base)
-        scenario_audit(runner)
+        # after scenario_audit: the audit case reads a fixed recent-actions
+        # window, and the chmod steps add their own audited entries.
+        scenario_ftp_chmod(runner, base)
         scenario_transfer_roundtrip(runner, base)
         scenario_smb_public_link_refused(runner, base)
         scenario_root_confinement(client, "ftp", external, base, secrets)

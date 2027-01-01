@@ -123,7 +123,7 @@ import { isNarrowViewport } from "./lib/responsive";
 import { defaultChmodMode, isValidChmodMode } from "./lib/chmodMode";
 import { resolveUploadTarget, type UploadTarget } from "./lib/uploadTarget";
 import { MENU_ITEM_SELECTOR, onMenuArrowKeys, onTablistArrowKeys, trapTabKey } from "./lib/a11y";
-import { isConnectionNotReadyMessage, isNotFoundMessage, isTransportFailure } from "./lib/friendlyError";
+import { friendlyError, isConnectionNotReadyMessage, isNotFoundMessage, isTransportFailure } from "./lib/friendlyError";
 import { decideBootRestoreRetry } from "./lib/bootRestoreRetry";
 import { TRANSPORT_PROBE_TIMEOUT_MS, useTransportWatch } from "./lib/useTransportWatch";
 import { createNavGuard } from "./lib/navGuard";
@@ -1285,7 +1285,9 @@ function handleEvent(event: DbxPluginEvent) {
     const params = event.params as { message?: string } | undefined;
     showError({
       key: "chmodWarning",
-      values: { error: params?.message ?? "" },
+      // issue #97 FTP 段：后端的引擎/服务器 gap 标记经 friendlyError 映射成
+      // 七语文案；未知失败原文透传。
+      values: { error: friendlyError(params?.message ?? "", t) },
     });
     return;
   }
@@ -4774,8 +4776,9 @@ async function runRmdirs(entry: FileEntry, side: PaneSide) {
   }
 }
 
-/** issue #97：SFTP 权限修改对话框状态。capabilities.chmod 仅在 sftp 连接
- * 为真；提交走 files/chmod（mode 为八进制字符串，与 ssh 插件同形）。 */
+/** issue #97：POSIX 权限修改对话框状态。capabilities.chmod 仅在 SFTP/FTP
+ * 连接为真（FTP 走 SITE CHMOD，服务器不支持时报可操作错误）；提交走
+ * files/chmod（mode 为八进制字符串，与 ssh 插件同形）。 */
 const chmodOpen = ref(false);
 const chmodEntry = ref<FileEntry | null>(null);
 /** 多选时一次改整批（右键点中的条目须在选区内，否则只改该条）。 */
@@ -4815,7 +4818,7 @@ async function applyChmod() {
           mode: chmodMode.value.trim(),
         });
       } catch (cause) {
-        failures.push(`${target.path}: ${errorMessage(cause)}`);
+        failures.push(`${target.path}: ${friendlyError(errorMessage(cause), t)}`);
       }
     }
     if (failures.length) throw new Error(failures.join("\n"));
@@ -4827,7 +4830,8 @@ async function applyChmod() {
     else await refreshDirectory();
   } catch (cause) {
     // 错误留在对话框内（用户可改值重试），同时按面板侧给出全局横幅。
-    chmodError.value = errorMessage(cause);
+    // FTP 的引擎/服务器不支持类错误经 friendlyError 映射成七语文案。
+    chmodError.value = friendlyError(errorMessage(cause), t);
     showError(cause, chmodSide.value);
   } finally {
     chmodSaving.value = false;
@@ -6321,7 +6325,8 @@ onBeforeUnmount(() => {
       @cancel="onDropActionCancel"
     />
 
-    <!-- POSIX 权限修改（files/chmod，issue #97；仅 SFTP 连接出现菜单项）。 -->
+    <!-- POSIX 权限修改（files/chmod，issue #97；SFTP/FTP 连接出现菜单项，
+         FTP 需服务器支持 SITE CHMOD，否则报可操作错误）。 -->
     <ConfirmDialog
       :open="chmodOpen"
       :title="t('chmodTitle')"
