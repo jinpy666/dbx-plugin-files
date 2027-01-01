@@ -3476,3 +3476,46 @@ total=31 PASS=25 FAIL=0 SKIP=6（SKIP 均为容器门控远端段）；
 `dbx-plugin package .` 产出 `io.dbx.files-0.1.103-beta.1-darwin-arm64.dbxp`，
 解包核验内嵌 `rclone v1.76.0-dbx.3`（SHA256 与发布 zip 内二进制一致）。
 前端 typecheck + 811 用例全绿。
+
+## 0.1.103 正式版准备（2027-01-01）
+
+**范围**：相对 `files-v0.1.102`（`e1b6cd03`）共 3 个提交，全部先经
+`files-v0.1.103-beta.1`（main `b012aac0`）预发：
+- #97 FTP 段：FTP 权限修改（SITE CHMOD）与上传/建目录权限继承
+  （`59f21cda`）——见 #97 小节。
+- 内置 rclone 升至 v1.76.0-dbx.3（`b012aac0`，FTP SITE CHMOD 通道上线；
+  fork 分支 / tag / 五平台发行见上节「点亮」）。
+- `a04c4900` chore(release)：0.1.103-beta.1 发布准备。
+
+**相对 beta.1 的差异**：仅三类——版本号（`manifest.json` /
+`backend/Cargo.toml` / `Cargo.lock` 对齐 0.1.103）、`.dbx-store.json`
+正式版发布说明（「预发布版（0.1.103-beta.1）」改「正式版（0.1.103）」，
+正文不变）、本节进度文档；其余代码与 beta.1 完全一致。宿主要求不变
+（`engines.dbx >=0.6.59`、`engines.host_api >=1.0.0`）。正式版 tag
+`files-v0.1.103` 对应提交号待发布后补记。
+
+**验证**（正式版收口树，本机 darwin-arm64）：
+- `python3 ../shared/release/validate_manifests.py files --tag
+  files-v0.1.103` PASS（io.dbx.files 0.1.103）；
+  `python3 scripts/validate_repo.py` 4 项 PASS（repository identity、
+  89 dispatch arms、error contract、18 工具 parity）；
+  `cargo metadata --locked` 报 0.1.103。
+- `cargo build --locked` 通过；`cargo test --locked`：659 通过 / 1 失败——
+  既有环境性 flake
+  `rclone::sync::tests::second_copy_skips_identical_and_ignore_times_resends`
+  （brew rclone v1.76.1 抢占 PATH 时触发，0.1.101 小节已记录），失败清单
+  仅此一条，与本版改动无关。
+- 前端 typecheck / test（98 文件 811 用例）/ build 全绿。
+- `scripts/build.sh` 全链成功（前端三件套 + release sidecar +
+  `dbx-plugin package`）：产出
+  `io.dbx.files-0.1.103-darwin-arm64.dbxp`，`check_rclone_package` OK
+  （内嵌 `bin/darwin-arm64/rclone` 与 checksums.json 一致）。
+- framed smoke（release sidecar + 随包引擎 v1.76.0-dbx.3 + pyftpdlib
+  FTP 容器，与 beta.1 点亮复验同口径）：PASS 116 / SKIP 5 / FAIL 0，
+  四个 `ftp/ftp-chmod-*` 用例（capability / manual-file /
+  inherit-upload / inherit-mkdir）全 PASS；MCP smoke：total=31
+  PASS=25 FAIL=0 SKIP=6（SKIP 均为容器门控远端段）。
+
+**已知事项与后续**：
+- 打 tag `files-v0.1.103`、GitHub Release 与 store 上架核对由维护者
+  执行（本任务不操作 GitHub）；Release 说明以 beta.1 为底收口正式。
